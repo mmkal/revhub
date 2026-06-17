@@ -18,6 +18,10 @@ if (
   process.env.NEXT_PUBLIC_WORKTREE_SLUG = process.env.PIERRE_WORKTREE_SLUG;
 }
 
+const useLocalApiProxy =
+  process.env.NODE_ENV !== 'production' &&
+  process.env.REVHUB_LOCAL_API_PROXY !== 'false';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Strict mode is disabled here to avoid GitHub request thrash in dev: the
@@ -37,34 +41,38 @@ const nextConfig = {
       '@pierre/truncate/style.css': '../../packages/truncate/src/style.css',
     },
   },
-  async rewrites() {
-    return [
-      {
-        source: '/api/config',
-        destination: 'http://127.0.0.1:8787/api/config',
-      },
-      {
-        source: '/api/me',
-        destination: 'http://127.0.0.1:8787/api/me',
-      },
-      {
-        source: '/api/logout',
-        destination: 'http://127.0.0.1:8787/api/logout',
-      },
-      {
-        source: '/api/comments',
-        destination: 'http://127.0.0.1:8787/api/comments',
-      },
-      {
-        source: '/api/comments/:path*',
-        destination: 'http://127.0.0.1:8787/api/comments/:path*',
-      },
-      {
-        source: '/api/auth/:path*',
-        destination: 'http://127.0.0.1:8787/api/auth/:path*',
-      },
-    ];
-  },
+  ...(useLocalApiProxy
+    ? {
+        async rewrites() {
+          return [
+            {
+              source: '/api/config',
+              destination: 'http://127.0.0.1:8787/api/config',
+            },
+            {
+              source: '/api/me',
+              destination: 'http://127.0.0.1:8787/api/me',
+            },
+            {
+              source: '/api/logout',
+              destination: 'http://127.0.0.1:8787/api/logout',
+            },
+            {
+              source: '/api/comments',
+              destination: 'http://127.0.0.1:8787/api/comments',
+            },
+            {
+              source: '/api/comments/:path*',
+              destination: 'http://127.0.0.1:8787/api/comments/:path*',
+            },
+            {
+              source: '/api/auth/:path*',
+              destination: 'http://127.0.0.1:8787/api/auth/:path*',
+            },
+          ];
+        },
+      }
+    : {}),
 };
 
 export default nextConfig;

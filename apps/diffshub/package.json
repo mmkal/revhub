@@ -2,6 +2,9 @@
   "name": "@pierre/diffshub",
   "version": "0.0.0",
   "private": true,
+  "scripts": {
+    "build": "next build"
+  },
   "dependencies": {
     "@pierre/diffs": "workspace:*",
     "@pierre/icons": "catalog:",
