@@ -2,8 +2,9 @@
 
 import type { AnnotationSide } from '@pierre/diffs';
 import { IconConvoFill, IconPlus } from '@pierre/icons';
-import { memo, type MouseEvent } from 'react';
+import { memo, type KeyboardEvent, type MouseEvent } from 'react';
 
+import { CommentMarkdown } from './CommentMarkdown';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { cn } from '@/lib/cn';
 import type {
@@ -55,7 +56,7 @@ function getCommentLineClassName(
 // row, so a pre-existing selection elsewhere on the page (e.g. in the diff
 // viewer) does not block keyboard/mouse activation of the row.
 function handleRowClick(
-  event: MouseEvent<HTMLButtonElement>,
+  event: MouseEvent<HTMLElement>,
   run: () => void
 ): void {
   if (event.button !== 0) {
@@ -74,6 +75,20 @@ function handleRowClick(
       return;
     }
   }
+  run();
+}
+
+function handleRowKeyDown(
+  event: KeyboardEvent<HTMLElement>,
+  run: () => void
+): void {
+  if (event.target !== event.currentTarget) {
+    return;
+  }
+  if (event.key !== 'Enter' && event.key !== ' ') {
+    return;
+  }
+  event.preventDefault();
   run();
 }
 
@@ -126,9 +141,10 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
           )}
           <div className="rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]">
             {section.comments.map((comment) => (
-              <button
+              <div
                 key={comment.key}
-                type="button"
+                role="button"
+                tabIndex={0}
                 // Card surface, hover, and border come from the themed
                 // chrome (set on the sidebar wrapper) so cards stay
                 // on-palette for mixed-light/dark themes like slack-ochin
@@ -144,6 +160,9 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                 className="focus-visible:ring-ring flex w-full cursor-pointer items-start gap-2 border-b border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] p-3 text-left text-sm outline-none first:rounded-t-lg last:rounded-b-lg last:border-b-0 hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
                 onClick={(event) =>
                   handleRowClick(event, () => onSelectComment?.(comment))
+                }
+                onKeyDown={(event) =>
+                  handleRowKeyDown(event, () => onSelectComment?.(comment))
                 }
               >
                 <CommentAuthorAvatar seed={comment.author} className="size-5" />
@@ -163,11 +182,11 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                       )}
                     </span>
                   </div>
-                  <p className="text-foreground w-full break-words whitespace-pre-wrap">
+                  <CommentMarkdown className="text-foreground w-full">
                     {comment.message}
-                  </p>
+                  </CommentMarkdown>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         </section>

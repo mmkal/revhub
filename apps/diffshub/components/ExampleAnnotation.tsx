@@ -2,6 +2,7 @@ import type { CodeViewLineSelection, DiffLineAnnotation } from '@pierre/diffs';
 import { IconX } from '@pierre/icons';
 import { memo } from 'react';
 
+import { CommentMarkdown } from './CommentMarkdown';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { Button } from '@/components/Button';
 import { annotationCardBase } from '@/lib/annotation';
@@ -32,6 +33,9 @@ export const ExampleAnnotation = memo(function ExampleAnnotation({
       )}
       onClick={() => onToggleSelection(selection)}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) {
+          return;
+        }
         if (event.key !== 'Enter' && event.key !== ' ') {
           return;
         }
@@ -56,9 +60,7 @@ export const ExampleAnnotation = memo(function ExampleAnnotation({
         <strong className="mt-1 block text-[14px]">
           {annotation.metadata.author}
         </strong>
-        <p className="m-0 text-[14px] whitespace-pre-wrap">
-          {annotation.metadata.message}
-        </p>
+        <CommentMarkdown>{annotation.metadata.message}</CommentMarkdown>
       </div>
     </div>
   );

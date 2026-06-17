@@ -249,6 +249,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       return;
     }
 
+    const pendingCommentToPost = pendingComment;
     pendingGitHubCommentRestoreRef.current = true;
     async function postPendingGitHubComment() {
       try {
@@ -259,11 +260,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         }
 
         const response = await postReviewComment({
-          ref: pendingComment.ref,
-          path: pendingComment.filePath,
-          side: pendingComment.side,
-          line: pendingComment.line,
-          body: pendingComment.body,
+          ref: pendingCommentToPost.ref,
+          path: pendingCommentToPost.filePath,
+          side: pendingCommentToPost.side,
+          line: pendingCommentToPost.line,
+          body: pendingCommentToPost.body,
         });
         clearPendingGitHubReviewComment(window.localStorage);
         setGitHubComments((comments) => [
@@ -555,7 +556,7 @@ function getCurrentReturnTo(): string {
 }
 
 function commentFileMapHasPath(
-  commentFileByItemId: Map<string, { path: string }>,
+  commentFileByItemId: ReadonlyMap<string, { path: string }>,
   filePath: string
 ): boolean {
   for (const file of commentFileByItemId.values()) {

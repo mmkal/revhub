@@ -79,12 +79,14 @@ function parsePendingGitHubReviewComment(
     ref == null ||
     typeof ref.owner !== 'string' ||
     typeof ref.repo !== 'string' ||
+    typeof ref.pull !== 'number' ||
     !Number.isSafeInteger(ref.pull) ||
     ref.pull < 1 ||
     typeof record.routePath !== 'string' ||
     typeof record.returnTo !== 'string' ||
     typeof record.filePath !== 'string' ||
     (record.side !== 'LEFT' && record.side !== 'RIGHT') ||
+    typeof record.line !== 'number' ||
     !Number.isSafeInteger(record.line) ||
     record.line < 1 ||
     typeof record.body !== 'string' ||
