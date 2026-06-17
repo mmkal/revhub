@@ -1,0 +1,130 @@
+import type { DiffLineAnnotation } from '@pierre/diffs';
+import type { CodeViewHandle } from '@pierre/diffs/react';
+
+import { classifyCommentLineType } from './classifyCommentLineType';
+import {
+  githubSideToAnnotationSide,
+  reviewCommentKey,
+  type ReviewComment,
+} from './githubReviewComments';
+import { incrementItemVersion } from './incrementItemVersion';
+import { insertCommentInLineOrder } from './insertCommentInLineOrder';
+import { isDiffItem } from './isDiffItem';
+import { isSavedAnnotation } from './isSavedAnnotation';
+import type {
+  CommentMetadata,
+  DiffsHubCommentFileByItemId,
+  DiffsHubSavedCommentEntry,
+  DiffsHubSavedCommentItem,
+} from './types';
+
+interface ApplyGitHubReviewCommentsInput {
+  commentFileByItemId: DiffsHubCommentFileByItemId;
+  comments: readonly ReviewComment[];
+  viewer: CodeViewHandle<CommentMetadata>;
+}
+
+export function applyGitHubReviewComments({
+  commentFileByItemId,
+  comments,
+  viewer,
+}: ApplyGitHubReviewCommentsInput): DiffsHubSavedCommentItem[] {
+  const pathToItemId = new Map<string, string>();
+  for (const [itemId, file] of commentFileByItemId) {
+    if (!pathToItemId.has(file.path)) {
+      pathToItemId.set(file.path, itemId);
+    }
+  }
+
+  const annotationsByItemId = new Map<
+    string,
+    DiffLineAnnotation<CommentMetadata>[]
+  >();
+  const sectionsByItemId = new Map<string, DiffsHubSavedCommentItem>();
+
+  for (const comment of comments) {
+    const itemId = pathToItemId.get(comment.path);
+    if (itemId == null) {
+      continue;
+    }
+
+    const item = viewer.getItem(itemId);
+    const file = commentFileByItemId.get(itemId);
+    if (item == null || file == null || !isDiffItem(item)) {
+      continue;
+    }
+
+    const side = githubSideToAnnotationSide(comment.side);
+    const range = {
+      start: comment.line,
+      side,
+      end: comment.line,
+    };
+    const key = reviewCommentKey(comment.id);
+    const lineType = classifyCommentLineType(item.fileDiff, side, comment.line);
+    const annotation: DiffLineAnnotation<CommentMetadata> = {
+      side,
+      lineNumber: comment.line,
+      metadata: {
+        kind: 'saved',
+        key,
+        author: comment.user.login,
+        message: comment.body,
+        range,
+      },
+    };
+
+    const itemAnnotations = annotationsByItemId.get(itemId) || [];
+    itemAnnotations.push(annotation);
+    annotationsByItemId.set(itemId, itemAnnotations);
+
+    const entry: DiffsHubSavedCommentEntry = {
+      author: comment.user.login,
+      itemId,
+      key,
+      lineNumber: comment.line,
+      lineType,
+      message: comment.body,
+      range,
+      side,
+    };
+    const existingSection = sectionsByItemId.get(itemId);
+    sectionsByItemId.set(itemId, {
+      comments:
+        existingSection == null
+          ? [entry]
+          : insertCommentInLineOrder(existingSection.comments, entry),
+      fileOrder: file.fileOrder,
+      itemId,
+      path: file.path,
+    });
+  }
+
+  for (const [itemId] of commentFileByItemId) {
+    const item = viewer.getItem(itemId);
+    if (item == null || !isDiffItem(item)) {
+      continue;
+    }
+
+    const existingAnnotations = item.annotations || [];
+    const annotations = annotationsByItemId.get(itemId) || [];
+    const annotationsWithoutGitHub = existingAnnotations.filter(
+      (annotation) =>
+        !isSavedAnnotation(annotation) ||
+        !annotation.metadata.key.startsWith('github-')
+    );
+    if (
+      annotationsWithoutGitHub.length === existingAnnotations.length &&
+      annotations.length === 0
+    ) {
+      continue;
+    }
+    item.annotations = [...annotationsWithoutGitHub, ...annotations];
+    incrementItemVersion(item);
+    viewer.updateItem(item);
+  }
+
+  return Array.from(sectionsByItemId.values()).sort(
+    (left, right) => left.fileOrder - right.fileOrder
+  );
+}
