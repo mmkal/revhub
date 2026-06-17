@@ -19,9 +19,9 @@ function Divider() {
 }
 
 const EXAMPLE_URLS = [
-  'oven-sh/bun/pull/30412',
-  'nodejs/node/pull/59805',
-  'ghostty-org/ghostty/pull/12291',
+  'iterate/iterate/pull/1542',
+  'iterate/captun/pull/12',
+  'iterate/sqlfu/pull/139',
 ] as const;
 
 const SOCIAL_LINKS = [

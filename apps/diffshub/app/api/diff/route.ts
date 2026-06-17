@@ -13,16 +13,16 @@ const GITHUB_PULL_TAB_PATH_PATTERN =
 
 const CACHED_BLOBS = new Map<string, string>([
   [
-    '/nodejs/oven-sh/bun/pull/30412',
-    'https://diffshub.pierrecdn.com/patches/30412.diff',
+    '/iterate/iterate/pull/1542',
+    'https://github.com/iterate/iterate/pull/1542.diff',
   ],
   [
-    '/nodejs/node/pull/59805',
-    'https://diffshub.pierrecdn.com/patches/59805.diff',
+    '/iterate/captun/pull/12',
+    'https://github.com/iterate/captun/pull/12.diff',
   ],
   [
-    '/ghostty-org/ghostty/pull/12291',
-    'https://diffshub.pierrecdn.com/patches/12291.diff',
+    '/iterate/sqlfu/pull/139',
+    'https://github.com/iterate/sqlfu/pull/139.diff',
   ],
   [
     '/pierrecomputer/pierre/commit/0800fb',
