@@ -40,6 +40,7 @@ import {
   RedirectingToGitHubSignInError,
   reviewCommentKey,
   type ReviewComment,
+  type SessionUser,
 } from '@/lib/githubReviewComments';
 import {
   clearPendingGitHubReviewComment,
@@ -168,6 +169,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   });
   const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
   const pendingGitHubCommentRestoreRef = useRef(false);
 
@@ -175,6 +177,28 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     onViewerReady();
     setViewerReadyVersion((version) => version + 1);
   }, [onViewerReady]);
+
+  useEffect(() => {
+    let canceled = false;
+    async function loadCurrentUser() {
+      try {
+        const response = await getMe();
+        if (!canceled) {
+          setCurrentUser(response.user);
+        }
+      } catch (error) {
+        if (!canceled) {
+          setCurrentUser(null);
+        }
+        console.warn('Failed to load GitHub user', error);
+      }
+    }
+
+    void loadCurrentUser();
+    return () => {
+      canceled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (pullRef == null) {
@@ -258,6 +282,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           pendingGitHubCommentRestoreRef.current = false;
           return;
         }
+        setCurrentUser(me.user);
 
         const response = await postReviewComment({
           ref: pendingCommentToPost.ref,
@@ -339,6 +364,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
 
       return {
         author: response.comment.user.login,
+        avatarUrl: response.comment.user.avatarUrl,
         key: reviewCommentKey(response.comment.id),
         message: response.comment.body,
       };
@@ -508,6 +534,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             themeType={colorMode}
             viewerRef={viewerRef}
             initialItems={initialItems}
+            currentUser={currentUser}
             onCommentDeleted={handleCommentDeleted}
             onCommentSaved={handleCommentSaved}
             onDeleteSavedComment={

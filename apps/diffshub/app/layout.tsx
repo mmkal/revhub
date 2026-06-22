@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 
 import './globals.css';
+import { getRequestOrigin } from '@/lib/requestOrigin';
 import { SITE_DESCRIPTION, SITE_NAME } from '@/lib/site';
 
 export const viewport: Viewport = {
@@ -47,12 +49,6 @@ function worktreeTitlePrefix(): string {
 
 const WORKTREE_PREFIX = worktreeTitlePrefix();
 
-const PROD_ORIGIN = 'https://diffshub.com';
-// In dev, point `metadataBase` at localhost so OG previewers fetch
-// in-progress assets instead of whatever's deployed.
-const isDev = process.env.NODE_ENV !== 'production';
-const DEV_PORT = process.env.PORT ?? '3692';
-const SITE_ORIGIN = isDev ? `http://localhost:${DEV_PORT}` : PROD_ORIGIN;
 const baseTitle = `${SITE_NAME}, from Pierre`;
 const taggedTitle = `${WORKTREE_PREFIX}${baseTitle}`;
 const description = SITE_DESCRIPTION;
@@ -63,34 +59,46 @@ const SITE_ICONS: Metadata['icons'] = {
   ],
   apple: '/diffshub-brand/apple-icon.png',
 };
-const SITE_OG_IMAGE = '/diffshub-brand/opengraph-image.png';
-const SITE_TWITTER_IMAGE = '/diffshub-brand/twitter-image.png';
-
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_ORIGIN),
-  title: {
-    default: taggedTitle,
-    template: `${WORKTREE_PREFIX}%s`,
-  },
-  description,
-  icons: SITE_ICONS,
-  openGraph: {
-    title: {
-      default: taggedTitle,
-      template: `${WORKTREE_PREFIX}%s`,
-    },
-    description,
-    images: [SITE_OG_IMAGE],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: {
-      default: taggedTitle,
-      template: `${WORKTREE_PREFIX}%s`,
-    },
-    description,
-    images: [SITE_TWITTER_IMAGE],
-  },
+const SITE_SOCIAL_IMAGE = '/revhub-brand/social-image.png?v=20260617';
+const SITE_SOCIAL_IMAGE_METADATA = {
+  url: SITE_SOCIAL_IMAGE,
+  width: 2400,
+  height: 1350,
+  alt: 'RevHub - DiffsHub by Pierre + GitHub comments',
 };
+
+export async function generateMetadata(): Promise<Metadata> {
+  const siteOrigin = getRequestOrigin(await headers());
+
+  return {
+    metadataBase: new URL(siteOrigin),
+    title: {
+      default: taggedTitle,
+      template: `${WORKTREE_PREFIX}%s`,
+    },
+    description,
+    icons: SITE_ICONS,
+    applicationName: SITE_NAME,
+    openGraph: {
+      title: {
+        default: taggedTitle,
+        template: `${WORKTREE_PREFIX}%s`,
+      },
+      description,
+      siteName: SITE_NAME,
+      url: siteOrigin,
+      images: [SITE_SOCIAL_IMAGE_METADATA],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: {
+        default: taggedTitle,
+        template: `${WORKTREE_PREFIX}%s`,
+      },
+      description,
+      images: [SITE_SOCIAL_IMAGE_METADATA],
+    },
+  };
+}
 
 export { RootLayout as default } from '@/components/RootLayout';

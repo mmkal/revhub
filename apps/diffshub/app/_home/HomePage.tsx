@@ -5,9 +5,11 @@ import {
   IconBrandTwitterX,
 } from '@pierre/icons';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 
 import { DiffsHubLogo } from '@/components/DiffsHubLogo';
 import { getGitHubPath } from '@/lib/getGitHubPath';
+import { getRequestOrigin } from '@/lib/requestOrigin';
 
 const DIFF_LINE_BADGE = 'inline-flex rounded-r py-0.25 pr-1.5 pl-1.5';
 const DIFF_LINE_DELETED_BADGE = `${DIFF_LINE_BADGE} bg-[#ff6762]/15 text-[#ff2e3f] dark:bg-[#ff6762]/10 dark:text-[#ff6762]`;
@@ -42,30 +44,33 @@ const SOCIAL_LINKS = [
   },
 ];
 
-export function HomePage() {
+export async function HomePage() {
+  const requestOrigin = getRequestOrigin(await headers());
+  const requestHost = new URL(requestOrigin).host;
+
   return (
     <div className="flex min-h-[100svh] min-w-screen flex-col items-center justify-center md:bg-[var(--diffshub-sidebar-bg)] md:py-12">
       <section className="relative flex min-h-[100svh] w-2xl max-w-[100vw] flex-col justify-center space-y-4 px-6 pt-8 text-sm min-[340px]:text-base md:block md:min-h-0">
-        <h2 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+        <h2 className="flex min-w-0 items-center gap-1.5 text-2xl font-semibold tracking-tight">
           <DiffsHubLogo />
-          DiffsHub
+          <span className="truncate">{requestHost}</span>
         </h2>
         <p className="text-muted-foreground text-pretty">
-          View code changes from any public GitHub diff—PRs, comparisons,
-          commits, diffs, and patches—with a super-freaking-fast, beautiful, and
-          virtualized interface by replacing <code>github.com</code> with{' '}
-          <code>diffshub.com</code>.
+          This is basically DiffsHub plus GitHub review comments. View code
+          changes from any public GitHub diff—PRs, comparisons, commits, diffs,
+          and patches—by replacing the GitHub origin with{' '}
+          <code>{requestOrigin}</code>.
         </p>
         <div className="text-muted-foreground flex flex-col gap-[2px] font-mono leading-[22px] tracking-tight">
           <code className="diffshub-border-deleted rounded-l font-normal text-inherit">
             <span className="min-w-0 truncate">
-              <code className={DIFF_LINE_DELETED_BADGE}>- github</code>
+              <code className={DIFF_LINE_DELETED_BADGE}>- https://github</code>
               .com/org/repo/pull/number
             </span>
           </code>
           <code className="truncate rounded-l border-l-[4px] border-[#07c480] font-normal text-inherit">
-            <code className={DIFF_LINE_ADDED_BADGE}>+ diffshub</code>
-            .com/org/repo/pull/number
+            <code className={DIFF_LINE_ADDED_BADGE}>+ {requestOrigin}</code>
+            /org/repo/pull/number
           </code>
         </div>
         <HomeFetchForm />

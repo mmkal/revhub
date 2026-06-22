@@ -1,0 +1,57 @@
+<svg width="2400" height="1350" viewBox="0 0 2400 1350" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="2400" height="1350" fill="#f6f8fa"/>
+  <rect x="120" y="112" width="2160" height="1126" rx="48" fill="#ffffff" stroke="#d0d7de" stroke-width="4"/>
+  <rect x="120" y="112" width="2160" height="156" rx="48" fill="#24292f"/>
+  <path d="M120 220H2280V316H120V220Z" fill="#24292f"/>
+  <circle cx="212" cy="190" r="20" fill="#ff5f56"/>
+  <circle cx="276" cy="190" r="20" fill="#ffbd2e"/>
+  <circle cx="340" cy="190" r="20" fill="#27c93f"/>
+
+  <g transform="translate(188 350)">
+    <rect x="0" y="0" width="224" height="224" rx="44" fill="#0969da"/>
+    <rect x="40" y="52" width="144" height="44" rx="12" fill="#ffffff"/>
+    <rect x="40" y="128" width="144" height="44" rx="12" fill="#ffffff"/>
+    <rect x="62" y="70" width="52" height="8" rx="4" fill="#0969da"/>
+    <rect x="62" y="146" width="52" height="8" rx="4" fill="#0969da"/>
+    <path d="M128 72H166" stroke="#1a7f37" stroke-width="16" stroke-linecap="round"/>
+    <path d="M147 53V91" stroke="#1a7f37" stroke-width="16" stroke-linecap="round"/>
+    <path d="M128 148H166" stroke="#cf222e" stroke-width="16" stroke-linecap="round"/>
+  </g>
+
+  <text x="460" y="448" fill="#1f2328" font-family="Inter, Arial, sans-serif" font-size="128" font-weight="800">RevHub</text>
+  <text x="466" y="536" fill="#57606a" font-family="Inter, Arial, sans-serif" font-size="48" font-weight="600">DiffsHub plus GitHub review comments</text>
+
+  <rect x="188" y="642" width="1320" height="332" rx="30" fill="#f6f8fa" stroke="#d0d7de" stroke-width="3"/>
+  <text x="240" y="724" fill="#6e7781" font-family="Berkeley Mono, SFMono-Regular, Menlo, Consolas, monospace" font-size="38">Open any public pull request</text>
+  <rect x="228" y="766" width="1228" height="72" rx="14" fill="#ffebe9"/>
+  <text x="262" y="816" fill="#cf222e" font-family="Berkeley Mono, SFMono-Regular, Menlo, Consolas, monospace" font-size="38">- https://github.com/iterate/captun/pull/12</text>
+  <rect x="228" y="862" width="1228" height="72" rx="14" fill="#dafbe1"/>
+  <text x="262" y="912" fill="#1a7f37" font-family="Berkeley Mono, SFMono-Regular, Menlo, Consolas, monospace" font-size="38">+ https://your-revhub-origin/iterate/captun/pull/12</text>
+
+  <g transform="translate(1606 344)">
+    <rect x="0" y="0" width="520" height="176" rx="28" fill="#ffffff" stroke="#d0d7de" stroke-width="3"/>
+    <circle cx="58" cy="58" r="28" fill="#0969da"/>
+    <text x="104" y="64" fill="#1f2328" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="800">reviewer</text>
+    <text x="104" y="118" fill="#57606a" font-family="Inter, Arial, sans-serif" font-size="28">Can we keep the old path?</text>
+    <rect x="382" y="32" width="96" height="40" rx="20" fill="#dafbe1"/>
+    <text x="404" y="60" fill="#1a7f37" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700">line 70</text>
+  </g>
+
+  <g transform="translate(1562 570)">
+    <rect x="0" y="0" width="584" height="194" rx="28" fill="#ffffff" stroke="#d0d7de" stroke-width="3"/>
+    <circle cx="58" cy="60" r="28" fill="#bf3989"/>
+    <text x="104" y="66" fill="#1f2328" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="800">maintainer</text>
+    <text x="104" y="122" fill="#57606a" font-family="Inter, Arial, sans-serif" font-size="28">Rendered markdown, code, and images.</text>
+    <rect x="388" y="134" width="144" height="38" rx="19" fill="#ddf4ff"/>
+    <text x="418" y="160" fill="#0969da" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700">resolved</text>
+  </g>
+
+  <g transform="translate(1620 820)">
+    <rect x="0" y="0" width="462" height="118" rx="26" fill="#ffffff" stroke="#d0d7de" stroke-width="3"/>
+    <path d="M42 60H88" stroke="#1a7f37" stroke-width="14" stroke-linecap="round"/>
+    <path d="M65 37V83" stroke="#1a7f37" stroke-width="14" stroke-linecap="round"/>
+    <text x="124" y="68" fill="#1f2328" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="700">Comments in context</text>
+  </g>
+
+  <text x="188" y="1138" fill="#6e7781" font-family="Inter, Arial, sans-serif" font-size="38">Fast public diffs with real GitHub review threads.</text>
+</svg>

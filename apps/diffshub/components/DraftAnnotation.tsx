@@ -1,5 +1,5 @@
 import type { DiffLineAnnotation } from '@pierre/diffs';
-import { IconArrowRight, IconRefresh } from '@pierre/icons';
+import { IconRefresh } from '@pierre/icons';
 import { useEffect, useRef, useState } from 'react';
 
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
@@ -9,12 +9,19 @@ import {
   type AvatarName,
   getRandomPersona,
 } from '@/lib/annotation';
+import {
+  annotationThreadClassName,
+  type AnnotationThreadPosition,
+} from '@/lib/annotationThread';
 import { cn } from '@/lib/cn';
 import type { DraftCommentMetadata } from '@/lib/types';
 
 interface DraftAnnotationProps {
   annotation: DiffLineAnnotation<DraftCommentMetadata>;
+  authorAvatarAlt: string;
+  authorAvatarUrl: string | null;
   itemId: string;
+  threadPosition: AnnotationThreadPosition;
   onCancel(itemId: string, key: string): void;
   onSave(
     itemId: string,
@@ -26,7 +33,10 @@ interface DraftAnnotationProps {
 
 export function DraftAnnotation({
   annotation,
+  authorAvatarAlt,
+  authorAvatarUrl,
   itemId,
+  threadPosition,
   onCancel,
   onSave,
 }: DraftAnnotationProps) {
@@ -84,87 +94,82 @@ export function DraftAnnotation({
 
   return (
     <form
-      className={cn(annotationCardBase, 'flex-col md:flex-row')}
+      className={cn(
+        annotationCardBase,
+        annotationThreadClassName(threadPosition),
+        'flex-col'
+      )}
       onSubmit={(event) => {
         event.preventDefault();
         handleSave();
       }}
     >
       <div className="flex w-full gap-2.5">
-        <CommentAuthorAvatar seed={persona.name} />
-        <textarea
-          ref={textareaRef}
-          value={message}
-          disabled={isSaving}
-          onChange={({ currentTarget }) => setMessage(currentTarget.value)}
-          onKeyDown={(event) => {
-            if (isSaving) {
-              return;
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              tryCancel();
-              return;
-            }
-
-            if ((!event.shiftKey && !event.metaKey) || event.key !== 'Enter') {
-              return;
-            }
-
-            event.preventDefault();
-            handleSave();
-          }}
-          placeholder="Add a comment…"
-          rows={2}
-          aria-busy={isSaving || undefined}
-          className="field-sizing-content w-full resize-none rounded-sm bg-transparent py-1.5 text-[14px] text-inherit placeholder:text-[var(--diffshub-popover-muted-fg,var(--color-muted-foreground))] disabled:cursor-wait disabled:opacity-70 focus:outline-none"
+        <CommentAuthorAvatar
+          alt={authorAvatarAlt}
+          seed={persona.name}
+          src={authorAvatarUrl}
         />
-      </div>
-      <div className="flex w-full justify-between gap-3 pl-10.5 md:w-auto md:justify-end md:pl-0">
-        <Button
-          type="button"
-          variant="muted"
-          disabled={isSaving}
-          onClick={tryCancel}
-          className="text-muted-foreground hover:text-foreground gap-1 font-normal hover:no-underline md:hidden"
-        >
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant="default"
-          size="icon-md"
-          disabled={trimmedMessage.length === 0 || isSaving}
-          aria-label={isSaving ? 'Posting comment' : 'Submit comment'}
-          aria-busy={isSaving || undefined}
-          className="hidden rounded-full bg-blue-500 hover:bg-blue-600 md:flex"
-        >
-          {isSaving ? (
-            <IconRefresh
-              aria-hidden="true"
-              className="size-4 -scale-x-100 animate-spin [animation-direction:reverse]"
-            />
-          ) : (
-            <IconArrowRight className="size-4 rotate-[-90deg]" />
-          )}
-        </Button>
-        <Button
-          type="submit"
-          variant="default"
-          disabled={trimmedMessage.length === 0 || isSaving}
-          aria-busy={isSaving || undefined}
-          className="gap-1.5 bg-blue-500 hover:bg-blue-600 md:hidden"
-        >
-          {isSaving ? 'Posting' : 'Submit'}
-          {isSaving ? (
-            <IconRefresh
-              aria-hidden="true"
-              className="-mr-0.5 size-3 -scale-x-100 animate-spin [animation-direction:reverse]"
-            />
-          ) : (
-            <IconArrowRight className="-mr-0.5 size-3" />
-          )}
-        </Button>
+        <div className="min-w-0 flex-1 rounded-md border border-[#d0d7de] bg-[var(--diffshub-annotation-bg,var(--color-card))] dark:border-[#30363d]">
+          <textarea
+            ref={textareaRef}
+            value={message}
+            disabled={isSaving}
+            onChange={({ currentTarget }) => setMessage(currentTarget.value)}
+            onKeyDown={(event) => {
+              if (isSaving) {
+                return;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                tryCancel();
+                return;
+              }
+
+              if (
+                (!event.shiftKey && !event.metaKey) ||
+                event.key !== 'Enter'
+              ) {
+                return;
+              }
+
+              event.preventDefault();
+              handleSave();
+            }}
+            placeholder="Add a comment..."
+            rows={3}
+            aria-busy={isSaving || undefined}
+            className="field-sizing-content block min-h-22 w-full resize-y rounded-t-md bg-transparent px-3 py-2 text-[14px] leading-[1.5] text-inherit placeholder:text-[#57606a] disabled:cursor-wait disabled:opacity-70 focus:outline-none dark:placeholder:text-[#8b949e]"
+          />
+          <div className="flex w-full justify-end gap-2 border-t border-[#d0d7de] bg-[#f6f8fa] px-2 py-2 dark:border-[#30363d] dark:bg-[#161b22]">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={tryCancel}
+              className="h-8 rounded-md border-[#d0d7de] bg-[#f6f8fa] px-3 text-[12px] font-medium text-[#24292f] shadow-none hover:bg-[#f3f4f6] dark:border-[#30363d] dark:bg-[#21262d] dark:text-[#c9d1d9] dark:hover:bg-[#30363d]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="default"
+              size="sm"
+              disabled={trimmedMessage.length === 0 || isSaving}
+              aria-busy={isSaving || undefined}
+              className="h-8 rounded-md bg-[#1f883d] px-3 text-[12px] font-medium text-white shadow-none hover:bg-[#1a7f37] disabled:bg-[#95d8a6] disabled:text-white dark:bg-[#238636] dark:hover:bg-[#2ea043] dark:disabled:bg-[#2ea043]/50"
+            >
+              {isSaving && (
+                <IconRefresh
+                  aria-hidden="true"
+                  className="size-3 -scale-x-100 animate-spin [animation-direction:reverse]"
+                />
+              )}
+              {isSaving ? 'Posting...' : 'Comment'}
+            </Button>
+          </div>
+        </div>
       </div>
     </form>
   );

@@ -87,6 +87,7 @@ test('replaces the GitHub annotation set while preserving local annotations', ()
       comments: [
         {
           author: 'mmkal',
+          avatarUrl: 'https://avatars.githubusercontent.com/u/15040698?v=4',
           key: 'github-2',
           lineNumber: 10,
           lineType: 'context',
@@ -99,7 +100,13 @@ test('replaces the GitHub annotation set while preserving local annotations', ()
     version: 1,
     annotations: [
       { metadata: { key: 'local-1' } },
-      { metadata: { key: 'github-2', message: 'new GitHub comment' } },
+      {
+        metadata: {
+          avatarUrl: 'https://avatars.githubusercontent.com/u/15040698?v=4',
+          key: 'github-2',
+          message: 'new GitHub comment',
+        },
+      },
     ],
   });
   expect(viewer.updatedItems).toMatchObject(['file-1']);
@@ -113,6 +120,7 @@ function savedAnnotation(key: string, message: string) {
       kind: 'saved',
       key,
       author: 'mmkal',
+      avatarUrl: null,
       message,
       range: { start: 10, end: 10, side: 'additions' },
     },

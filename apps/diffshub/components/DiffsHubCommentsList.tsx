@@ -108,7 +108,7 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
             <span className="light:text-white light:bg-[rgb(0,159,255)] inline-flex h-[20px] w-[20px] items-center justify-center rounded-[4px] align-top dark:bg-[rgb(0,159,255)] dark:text-black">
               <IconPlus />
             </span>{' '}
-            button to add fake code comments.
+            button to add GitHub review comments.
           </p>
         </div>
       </div>
@@ -165,8 +165,13 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
                   handleRowKeyDown(event, () => onSelectComment?.(comment))
                 }
               >
-                <CommentAuthorAvatar seed={comment.author} className="size-5" />
-                <div className="flex flex-col items-start gap-0.5 select-text">
+                <CommentAuthorAvatar
+                  alt={comment.author}
+                  seed={comment.author}
+                  src={comment.avatarUrl}
+                  className="size-5"
+                />
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 select-text">
                   <div className="text-muted-foreground flex gap-1">
                     {comment.author} commented on{' '}
                     <span

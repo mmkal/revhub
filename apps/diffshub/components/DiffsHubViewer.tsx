@@ -19,11 +19,15 @@ import { ExampleAnnotation } from './ExampleAnnotation';
 import { ThemedCodeView } from './ThemedCodeView';
 import { useChromeThemeProps } from './useChromeThemeProps';
 import type { AvatarName } from '@/lib/annotation';
+import { getAnnotationThreadState } from '@/lib/annotationThread';
 import { buildAnnotationThemeStyle } from '@/lib/annotationThemeStyle';
 import { classifyCommentLineType } from '@/lib/classifyCommentLineType';
 import { cn } from '@/lib/cn';
 import { CODE_VIEW_CUSTOM_CSS, CODE_VIEW_LAYOUT } from '@/lib/constants';
-import { isRedirectingToGitHubSignInError } from '@/lib/githubReviewComments';
+import {
+  isRedirectingToGitHubSignInError,
+  type SessionUser,
+} from '@/lib/githubReviewComments';
 import { isDiffItem } from '@/lib/isDiffItem';
 import { isDraftAnnotation } from '@/lib/isDraftAnnotation';
 import { isDraftMetadata } from '@/lib/isDraftMetadata';
@@ -77,6 +81,7 @@ interface DiffsHubViewerProps {
   themeType: ThemeTypes;
   viewerRef: RefObject<CodeViewHandle<CommentMetadata> | null>;
   initialItems: CodeViewItem<CommentMetadata>[];
+  currentUser: SessionUser | null;
   onDeleteSavedComment?(comment: DiffsHubDeletedCommentEvent): Promise<void>;
   onSaveDraftComment?(
     input: DiffsHubDraftCommentSaveInput
@@ -98,6 +103,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   themeType,
   viewerRef,
   initialItems,
+  currentUser,
   onDeleteSavedComment,
   onSaveDraftComment,
   onLineLinkChange,
@@ -314,6 +320,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       } else {
         savedComment = {
           author,
+          avatarUrl: currentUser?.avatarUrl || null,
           key,
           message: trimmedMessage,
         };
@@ -339,6 +346,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
                 kind: 'saved',
                 key: savedComment.key,
                 author: savedComment.author,
+                avatarUrl: savedComment.avatarUrl,
                 message: savedComment.message,
                 range: annotation.metadata.range,
               },
@@ -374,6 +382,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       onLineLinkChange(null);
       onCommentSaved({
         author: savedComment.author,
+        avatarUrl: savedComment.avatarUrl,
         itemId,
         key: savedComment.key,
         lineNumber: draftAnnotation.lineNumber,
@@ -424,10 +433,17 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       }
 
       if (isDraftAnnotation(annotation)) {
+        const threadState = getAnnotationThreadState(
+          annotation,
+          item.annotations
+        );
         return (
           <DraftAnnotation
             annotation={annotation}
+            authorAvatarAlt={currentUser?.login || 'GitHub user'}
+            authorAvatarUrl={currentUser?.avatarUrl || null}
             itemId={item.id}
+            threadPosition={threadState.position}
             onCancel={handleRemoveComment}
             onSave={handleSaveDraftComment}
           />
@@ -438,11 +454,17 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         return null;
       }
 
+      const threadState = getAnnotationThreadState(annotation, item.annotations);
       return (
         <ExampleAnnotation
           annotation={annotation}
           itemId={item.id}
+          showReplyBox={threadState.isLast && !threadState.hasDraft}
+          threadPosition={threadState.position}
           onDelete={handleRemoveComment}
+          onReply={() =>
+            handleCreateDraftComment(annotation.metadata.range, item.id)
+          }
           onToggleSelection={handleToggleCommentSelection}
         />
       );

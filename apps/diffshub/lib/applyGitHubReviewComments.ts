@@ -69,6 +69,7 @@ export function applyGitHubReviewComments({
         kind: 'saved',
         key,
         author: comment.user.login,
+        avatarUrl: comment.user.avatarUrl,
         message: comment.body,
         range,
       },
@@ -80,6 +81,7 @@ export function applyGitHubReviewComments({
 
     const entry: DiffsHubSavedCommentEntry = {
       author: comment.user.login,
+      avatarUrl: comment.user.avatarUrl,
       itemId,
       key,
       lineNumber: comment.line,

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 
+import { adopt } from 'alchemy/AdoptPolicy';
 import * as Alchemy from 'alchemy';
 import * as Build from 'alchemy/Build';
 import * as Cloudflare from 'alchemy/Cloudflare';
@@ -8,16 +9,24 @@ import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 
 const compatibilityDate = '2026-06-17';
+const appBaseUrl = process.env.APP_BASE_URL || '';
+const zoneName = process.env.CLOUDFLARE_ZONE_NAME || '';
+const workerDomain = process.env.CLOUDFLARE_WORKER_DOMAIN || '';
 const githubScope = process.env.GITHUB_OAUTH_SCOPE || 'read:user public_repo';
 const githubClientId = process.env.GITHUB_CLIENT_ID || '';
 const githubClientSecret = process.env.GITHUB_CLIENT_SECRET || '';
 const sessionSecret = process.env.SESSION_SECRET || '';
+
+if (!appBaseUrl) {
+  throw new Error('APP_BASE_URL is required before deploying RevHub.');
+}
 
 if (!sessionSecret) {
   throw new Error('SESSION_SECRET is required before deploying RevHub.');
 }
 
 const workerEnv = {
+  APP_BASE_URL: appBaseUrl,
   SESSION_SECRET: Redacted.make(sessionSecret),
   GITHUB_OAUTH_SCOPE: githubScope,
   ...(githubClientId ? { GITHUB_CLIENT_ID: githubClientId } : {}),
@@ -33,6 +42,10 @@ export default Alchemy.Stack(
     state: State.localState(),
   },
   Effect.gen(function* () {
+    const zone = zoneName
+      ? yield* Cloudflare.Zone('Zone', { name: zoneName }).pipe(adopt(true))
+      : undefined;
+
     const build = yield* Build.Command('OpenNextBuild', {
       command:
         'pnpm build:cloudflare && pnpm --dir apps/diffshub exec wrangler deploy --dry-run --outdir .open-next/cloudflare-bundle',
@@ -70,12 +83,14 @@ export default Alchemy.Stack(
         flags: ['nodejs_compat', 'global_fetch_strictly_public'],
       },
       env: workerEnv,
+      ...(workerDomain ? { domain: workerDomain } : {}),
       url: true,
     });
 
     return {
       url: worker.url,
       workerName: worker.workerName,
+      zoneId: zone?.zoneId,
     };
   })
 );
