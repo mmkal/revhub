@@ -6,36 +6,84 @@ import type { SessionUser } from "./github-review-comments";
 import { HttpError } from "./http-error";
 import type { DiffFile } from "../src/shared/diff";
 
-test("authenticated comment loads fetch GitHub review comments with the session token", async () => {
-  const pageCalls: Array<{ path: string; token: string | undefined }> = [];
+test("authenticated comment loads fetch active GitHub review threads with the session token", async () => {
+  const graphqlCalls: Array<{
+    query: string;
+    variables: Record<string, unknown>;
+    token: string;
+  }> = [];
   const app = createTestApp({
     accessToken: "test-token",
     user: testUser(),
     githubJson: async () => {
       throw new Error("GitHub JSON should not be called while loading comments");
     },
-    githubPages: async (path, token) => {
-      pageCalls.push({ path, token });
+    githubGraphql: async (query, variables, token) => {
+      graphqlCalls.push({ query, variables, token });
 
-      return [
-        {
-          id: 123,
-          body: "loaded from GitHub",
-          path: "readme.md",
-          line: 68,
-          original_line: null,
-          side: "RIGHT",
-          html_url: "https://github.com/mmkal/hodor/pull/24#discussion_r123",
-          created_at: "2026-06-17T11:30:00Z",
-          updated_at: "2026-06-17T11:30:00Z",
-          user: {
-            login: "mmkal",
-            avatar_url: "https://github.com/mmkal.png",
-            html_url: "https://github.com/mmkal",
-            name: "Misha Kaletsky",
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                pageInfo: {
+                  hasNextPage: false,
+                  endCursor: null,
+                },
+                nodes: [
+                  {
+                    isResolved: false,
+                    isOutdated: false,
+                    path: "readme.md",
+                    line: 68,
+                    originalLine: 68,
+                    diffSide: "RIGHT",
+                    comments: {
+                      nodes: [
+                        {
+                          databaseId: 123,
+                          body: "loaded from GitHub",
+                          url: "https://github.com/mmkal/hodor/pull/24#discussion_r123",
+                          createdAt: "2026-06-17T11:30:00Z",
+                          updatedAt: "2026-06-17T11:30:00Z",
+                          author: {
+                            login: "mmkal",
+                            avatarUrl: "https://github.com/mmkal.png",
+                            url: "https://github.com/mmkal",
+                          },
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    isResolved: true,
+                    isOutdated: false,
+                    path: "readme.md",
+                    line: 69,
+                    originalLine: 69,
+                    diffSide: "RIGHT",
+                    comments: {
+                      nodes: [
+                        {
+                          databaseId: 124,
+                          body: "resolved thread",
+                          url: "https://github.com/mmkal/hodor/pull/24#discussion_r124",
+                          createdAt: "2026-06-17T11:31:00Z",
+                          updatedAt: "2026-06-17T11:31:00Z",
+                          author: null,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
           },
         } as any,
-      ];
+      };
+    },
+    githubPages: async () => {
+      throw new Error("GitHub REST pages should not be called while loading authenticated comments");
     },
   });
 
@@ -57,12 +105,18 @@ test("authenticated comment loads fetch GitHub review comments with the session 
       },
     ],
   });
-  expect(pageCalls).toMatchObject([
+  expect(graphqlCalls).toMatchObject([
     {
-      path: "/repos/mmkal/hodor/pulls/24/comments",
+      variables: {
+        owner: "mmkal",
+        repo: "hodor",
+        pull: 24,
+        after: null,
+      },
       token: "test-token",
     },
   ]);
+  expect(graphqlCalls[0]?.query).toContain("reviewThreads");
 });
 
 test("unauthenticated comment loads return a warning when GitHub rate-limits public API calls", async () => {
@@ -92,8 +146,11 @@ test("authenticated comment load failures stay visible instead of becoming rate-
     githubJson: async () => {
       throw new Error("GitHub JSON should not be called while loading comments");
     },
-    githubPages: async () => {
+    githubGraphql: async () => {
       throw new HttpError(403, "Resource not accessible by integration");
+    },
+    githubPages: async () => {
+      throw new Error("GitHub REST pages should not be called while loading authenticated comments");
     },
   });
 
@@ -447,12 +504,14 @@ function createTestApp({
   accessToken,
   user,
   githubJson,
+  githubGraphql,
   githubPages,
   loadDiffFiles,
 }: {
   accessToken?: string;
   user?: SessionUser;
   githubJson: Parameters<typeof createCommentsRouter>[0]["githubJson"];
+  githubGraphql?: Parameters<typeof createCommentsRouter>[0]["githubGraphql"];
   githubPages?: Parameters<typeof createCommentsRouter>[0]["githubPages"];
   loadDiffFiles?: Parameters<typeof createCommentsRouter>[0]["loadDiffFiles"];
 }) {
@@ -468,6 +527,11 @@ function createTestApp({
   app.use(
     createCommentsRouter({
       githubJson,
+      githubGraphql:
+        githubGraphql ||
+        (async () => {
+          throw new Error("GitHub GraphQL should not be called by this test");
+        }),
       githubPages: githubPages || (async () => []),
       loadDiffFiles: loadDiffFiles || (async () => defaultDiffFiles()),
     }),

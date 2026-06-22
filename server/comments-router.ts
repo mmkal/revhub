@@ -2,11 +2,15 @@ import express, { type NextFunction, type Request, type Response } from "express
 import {
   buildCreateReviewCommentPayload,
   normalizeComment,
+  normalizeReviewThreads,
+  REVIEW_THREADS_QUERY,
   reviewCommentApiPath,
   reviewCommentsApiPath,
   validateReviewCommentDeleteRequest,
   validateReviewCommentBody,
   type GitHubReviewComment,
+  type GitHubReviewThread,
+  type GitHubReviewThreadsQueryData,
   type ReviewComment,
 } from "./github-review-comments";
 import { HttpError } from "./http-error";
@@ -31,14 +35,22 @@ type GitHubJson = <T>(
 
 type GitHubPages = <T>(pathOrUrl: string, token: string | undefined) => Promise<T[]>;
 
+type GitHubGraphql = <T>(
+  query: string,
+  variables: Record<string, unknown>,
+  token: string,
+) => Promise<{ data: T }>;
+
 type LoadDiffFiles = (ref: PullRequestRef, token: string | undefined) => Promise<DiffFile[]>;
 
 export function createCommentsRouter({
   githubJson,
+  githubGraphql,
   githubPages,
   loadDiffFiles,
 }: {
   githubJson: GitHubJson;
+  githubGraphql: GitHubGraphql;
   githubPages: GitHubPages;
   loadDiffFiles: LoadDiffFiles;
 }) {
@@ -48,11 +60,18 @@ export function createCommentsRouter({
     "/api/comments",
     asyncHandler(async (req, res) => {
       const ref = pullRefFromQuery(req);
+      if (req.session.accessToken) {
+        res.json({
+          comments: await loadVisibleReviewComments(ref, req.session.accessToken, githubGraphql),
+        });
+        return;
+      }
+
       const comments = await githubPages<GitHubReviewComment>(
         `${pullApiPath(ref)}/comments`,
-        req.session.accessToken,
+        undefined,
       ).catch((error) => {
-        if (error instanceof HttpError && error.status === 403 && !req.session.accessToken) {
+        if (error instanceof HttpError && error.status === 403) {
           res.json({
             comments: [],
             warning: `${error.message} Sign in with GitHub to load comments with an authenticated rate limit.`,
@@ -127,6 +146,38 @@ export function createCommentsRouter({
   );
 
   return router;
+}
+
+async function loadVisibleReviewComments(
+  ref: PullRequestRef,
+  token: string,
+  githubGraphql: GitHubGraphql,
+) {
+  const threads: GitHubReviewThread[] = [];
+  let after: string | null = null;
+
+  while (true) {
+    const response = await githubGraphql<GitHubReviewThreadsQueryData>(
+      REVIEW_THREADS_QUERY,
+      {
+        owner: ref.owner,
+        repo: ref.repo,
+        pull: ref.pull,
+        after,
+      },
+      token,
+    );
+    const reviewThreads = response.data.repository?.pullRequest?.reviewThreads;
+    if (reviewThreads == null) {
+      throw new HttpError(404, "GitHub pull request was not found.");
+    }
+
+    threads.push(...reviewThreads.nodes);
+    if (!reviewThreads.pageInfo.hasNextPage) {
+      return normalizeReviewThreads(threads);
+    }
+    after = reviewThreads.pageInfo.endCursor;
+  }
 }
 
 function requireAuth(req: Request, _res: Response, next: NextFunction) {

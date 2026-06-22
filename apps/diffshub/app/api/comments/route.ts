@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { ApiError, jsonError } from '@/lib/server/errors';
 import {
+  githubGraphql,
   githubJson,
   githubPages,
   loadDiffFiles,
@@ -13,11 +14,16 @@ import { diffContainsCommentLocation } from '../../../../../src/shared/diff';
 import {
   buildCreateReviewCommentPayload,
   normalizeComment,
+  normalizeReviewThreads,
+  REVIEW_THREADS_QUERY,
   reviewCommentsApiPath,
   validateReviewCommentBody,
   type GitHubReviewComment,
+  type GitHubReviewThread,
+  type GitHubReviewThreadsQueryData,
   type ReviewComment,
 } from '../../../../../src/shared/github-review-comments';
+import type { PullRequestRef } from '../../../../../src/shared/github';
 
 type GitHubPull = {
   head: {
@@ -29,11 +35,17 @@ export async function GET(request: NextRequest) {
   try {
     const ref = pullRefFromSearchParams(request.nextUrl.searchParams);
     const session = await readGitHubSession(request);
+    if (session) {
+      return NextResponse.json({
+        comments: await loadVisibleReviewComments(ref, session.accessToken),
+      });
+    }
+
     const comments = await githubPages<GitHubReviewComment>(
       `${pullApiPath(ref)}/comments`,
-      session?.accessToken
+      undefined
     ).catch((error) => {
-      if (error instanceof ApiError && error.status === 403 && !session) {
+      if (error instanceof ApiError && error.status === 403) {
         return null;
       }
       throw error;
@@ -54,6 +66,34 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     return jsonError(error);
+  }
+}
+
+async function loadVisibleReviewComments(ref: PullRequestRef, token: string) {
+  const threads: GitHubReviewThread[] = [];
+  let after: string | null = null;
+
+  while (true) {
+    const response = await githubGraphql<GitHubReviewThreadsQueryData>(
+      REVIEW_THREADS_QUERY,
+      {
+        owner: ref.owner,
+        repo: ref.repo,
+        pull: ref.pull,
+        after,
+      },
+      token
+    );
+    const reviewThreads = response.data.repository?.pullRequest?.reviewThreads;
+    if (reviewThreads == null) {
+      throw new ApiError(404, 'GitHub pull request was not found.');
+    }
+
+    threads.push(...reviewThreads.nodes);
+    if (!reviewThreads.pageInfo.hasNextPage) {
+      return normalizeReviewThreads(threads);
+    }
+    after = reviewThreads.pageInfo.endCursor;
   }
 }
 

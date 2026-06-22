@@ -298,7 +298,7 @@ app.get(
   }),
 );
 
-app.use(createCommentsRouter({ githubJson, githubPages, loadDiffFiles }));
+app.use(createCommentsRouter({ githubJson, githubGraphql, githubPages, loadDiffFiles }));
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const status = error instanceof HttpError ? error.status : errorStatus(error);
@@ -436,6 +436,37 @@ async function githubJson<T>(
   return { data: data as T, response };
 }
 
+async function githubGraphql<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  token: string,
+) {
+  const response = await fetch("https://api.github.com/graphql", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "revhub-local",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+
+  const text = await response.text();
+  const payload = parseGithubResponseBody(text);
+  if (!response.ok) {
+    throw new HttpError(response.status, githubErrorMessage(payload));
+  }
+  if (hasGraphqlErrors(payload)) {
+    throw new HttpError(502, githubGraphqlErrorMessage(payload));
+  }
+
+  return {
+    data: (payload as { data: T }).data,
+    response,
+  };
+}
+
 async function githubText(url: string, token: string | undefined) {
   const response = await fetch(url, {
     headers: {
@@ -472,6 +503,37 @@ async function githubPages<T>(pathOrUrl: string, token: string | undefined) {
   }
 
   return results;
+}
+
+function hasGraphqlErrors(data: unknown) {
+  return (
+    Boolean(data) &&
+    typeof data === "object" &&
+    Array.isArray((data as { errors?: unknown }).errors)
+  );
+}
+
+function githubGraphqlErrorMessage(data: unknown) {
+  if (!data || typeof data !== "object") {
+    return "GitHub GraphQL request failed.";
+  }
+
+  const errors = (data as { errors?: unknown }).errors;
+  if (!Array.isArray(errors)) {
+    return "GitHub GraphQL request failed.";
+  }
+
+  const messages = errors
+    .map((error) => {
+      if (error && typeof error === "object") {
+        const message = (error as { message?: unknown }).message;
+        return typeof message === "string" ? message : "";
+      }
+      return "";
+    })
+    .filter((message) => Boolean(message));
+
+  return messages.length > 0 ? messages.join("; ") : "GitHub GraphQL request failed.";
 }
 
 function parseNextLink(linkHeader: string | null) {

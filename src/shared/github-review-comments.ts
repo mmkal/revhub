@@ -25,6 +25,89 @@ export type GitHubReviewComment = {
   user: GitHubUser | null;
 };
 
+export type GitHubReviewThreadActor = {
+  login: string;
+  avatarUrl: string;
+  url: string;
+};
+
+export type GitHubReviewThreadComment = {
+  databaseId: number | null;
+  body: string;
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  author: GitHubReviewThreadActor | null;
+};
+
+export type GitHubReviewThread = {
+  isResolved: boolean;
+  isOutdated: boolean;
+  path: string;
+  line: number | null;
+  originalLine: number | null;
+  diffSide: "LEFT" | "RIGHT";
+  comments: {
+    nodes: GitHubReviewThreadComment[];
+  };
+};
+
+export type GitHubReviewThreadsQueryData = {
+  repository: {
+    pullRequest: {
+      reviewThreads: {
+        pageInfo: {
+          hasNextPage: boolean;
+          endCursor: string | null;
+        };
+        nodes: GitHubReviewThread[];
+      };
+    } | null;
+  } | null;
+};
+
+export const REVIEW_THREADS_QUERY = `
+  query RevHubReviewThreads(
+    $owner: String!
+    $repo: String!
+    $pull: Int!
+    $after: String
+  ) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $pull) {
+        reviewThreads(first: 100, after: $after) {
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+          nodes {
+            isResolved
+            isOutdated
+            path
+            line
+            originalLine
+            diffSide
+            comments(first: 100) {
+              nodes {
+                databaseId
+                body
+                url
+                createdAt
+                updatedAt
+                author {
+                  login
+                  avatarUrl
+                  url
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
 export type ReviewComment = {
   id: number;
   body: string;
@@ -146,8 +229,23 @@ export function normalizeUser(user: GitHubUser | null | undefined): SessionUser 
   };
 }
 
+export function normalizeReviewThreadActor(
+  actor: GitHubReviewThreadActor | null | undefined,
+): SessionUser {
+  if (!actor) {
+    return normalizeUser(null);
+  }
+
+  return {
+    login: actor.login,
+    avatarUrl: actor.avatarUrl,
+    htmlUrl: actor.url,
+    name: null,
+  };
+}
+
 export function normalizeComment(comment: GitHubReviewComment): ReviewComment | null {
-  const line = comment.line || comment.original_line;
+  const line = comment.line;
   const side = comment.side || "RIGHT";
   if (!line) {
     return null;
@@ -164,4 +262,34 @@ export function normalizeComment(comment: GitHubReviewComment): ReviewComment | 
     updatedAt: comment.updated_at,
     user: normalizeUser(comment.user),
   };
+}
+
+export function normalizeReviewThreads(threads: GitHubReviewThread[]): ReviewComment[] {
+  const comments: ReviewComment[] = [];
+
+  for (const thread of threads) {
+    if (thread.isResolved || thread.isOutdated || !thread.line) {
+      continue;
+    }
+
+    for (const comment of thread.comments.nodes) {
+      if (!comment.databaseId) {
+        continue;
+      }
+
+      comments.push({
+        id: comment.databaseId,
+        body: comment.body,
+        path: thread.path,
+        line: thread.line,
+        side: thread.diffSide,
+        htmlUrl: comment.url,
+        createdAt: comment.createdAt,
+        updatedAt: comment.updatedAt,
+        user: normalizeReviewThreadActor(comment.author),
+      });
+    }
+  }
+
+  return comments;
 }

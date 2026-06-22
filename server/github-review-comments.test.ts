@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   buildCreateReviewCommentPayload,
   normalizeComment,
+  normalizeReviewThreads,
   reviewCommentApiPath,
   reviewCommentsApiPath,
   validateReviewCommentDeleteRequest,
@@ -135,7 +136,7 @@ test("normalizes current GitHub review comments for inline rendering", () => {
   });
 });
 
-test("keeps outdated GitHub review comments renderable using original_line", () => {
+test("does not render GitHub review comments that have moved off the current diff", () => {
   expect(
     normalizeComment({
       id: 456,
@@ -154,14 +155,85 @@ test("keeps outdated GitHub review comments renderable using original_line", () 
         name: "Octo Cat",
       },
     }),
-  ).toMatchObject({
-    id: 456,
-    line: 1,
-    side: "LEFT",
-    user: {
-      name: "Octo Cat",
+  ).toBeNull();
+});
+
+test("normalizes only active GitHub review threads for inline rendering", () => {
+  expect(
+    normalizeReviewThreads([
+      reviewThread({
+        comments: [
+          {
+            databaseId: 123,
+            body: "still relevant",
+            createdAt: "2026-06-17T10:00:00Z",
+            updatedAt: "2026-06-17T10:00:00Z",
+            url: "https://github.com/octocat/Hello-World/pull/1#discussion_r123",
+            author: {
+              login: "octocat",
+              avatarUrl: "https://github.com/octocat.png",
+              url: "https://github.com/octocat",
+            },
+          },
+          {
+            databaseId: 124,
+            body: "same active thread reply",
+            createdAt: "2026-06-17T10:01:00Z",
+            updatedAt: "2026-06-17T10:01:00Z",
+            url: "https://github.com/octocat/Hello-World/pull/1#discussion_r124",
+            author: null,
+          },
+        ],
+      }),
+      reviewThread({
+        isResolved: true,
+        comments: [
+          {
+            databaseId: 125,
+            body: "resolved",
+            createdAt: "2026-06-17T10:02:00Z",
+            updatedAt: "2026-06-17T10:02:00Z",
+            url: "https://github.com/octocat/Hello-World/pull/1#discussion_r125",
+            author: null,
+          },
+        ],
+      }),
+      reviewThread({
+        isOutdated: true,
+        comments: [
+          {
+            databaseId: 126,
+            body: "outdated",
+            createdAt: "2026-06-17T10:03:00Z",
+            updatedAt: "2026-06-17T10:03:00Z",
+            url: "https://github.com/octocat/Hello-World/pull/1#discussion_r126",
+            author: null,
+          },
+        ],
+      }),
+    ]),
+  ).toMatchObject([
+    {
+      id: 123,
+      body: "still relevant",
+      path: "README.md",
+      line: 2,
+      side: "RIGHT",
+      user: {
+        login: "octocat",
+      },
     },
-  });
+    {
+      id: 124,
+      body: "same active thread reply",
+      path: "README.md",
+      line: 2,
+      side: "RIGHT",
+      user: {
+        login: "ghost",
+      },
+    },
+  ]);
 });
 
 test("normalizes review-comment users when GitHub omits profile names", () => {
@@ -214,3 +286,19 @@ test("keeps review comments renderable when GitHub omits deleted author data", (
     },
   });
 });
+
+function reviewThread(overrides: any = {}) {
+  const { comments = [], ...threadOverrides } = overrides;
+  return {
+    isResolved: false,
+    isOutdated: false,
+    path: "README.md",
+    line: 2,
+    originalLine: 2,
+    diffSide: "RIGHT",
+    comments: {
+      nodes: comments,
+    },
+    ...threadOverrides,
+  };
+}

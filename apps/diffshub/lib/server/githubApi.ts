@@ -146,6 +146,37 @@ export async function githubJson<T>(
   return { data: data as T, response };
 }
 
+export async function githubGraphql<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  token: string
+) {
+  const response = await fetch('https://api.github.com/graphql', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'revhub-cloudflare',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+
+  const text = await response.text();
+  const payload = parseGithubResponseBody(text);
+  if (!response.ok) {
+    throw new ApiError(response.status, githubErrorMessage(payload));
+  }
+  if (hasGraphqlErrors(payload)) {
+    throw new ApiError(502, githubGraphqlErrorMessage(payload));
+  }
+
+  return {
+    data: (payload as { data: T }).data,
+    response,
+  };
+}
+
 export async function githubPages<T>(
   pathOrUrl: string,
   token: string | undefined
@@ -266,6 +297,39 @@ function errorDetail(error: unknown) {
     (part): part is string => typeof part === 'string' && Boolean(part)
   );
   return parts.join(' ');
+}
+
+function hasGraphqlErrors(data: unknown) {
+  return (
+    Boolean(data) &&
+    typeof data === 'object' &&
+    Array.isArray((data as { errors?: unknown }).errors)
+  );
+}
+
+function githubGraphqlErrorMessage(data: unknown) {
+  if (!data || typeof data !== 'object') {
+    return 'GitHub GraphQL request failed.';
+  }
+
+  const errors = (data as { errors?: unknown }).errors;
+  if (!Array.isArray(errors)) {
+    return 'GitHub GraphQL request failed.';
+  }
+
+  const messages = errors
+    .map((error) => {
+      if (error && typeof error === 'object') {
+        const message = (error as { message?: unknown }).message;
+        return typeof message === 'string' ? message : '';
+      }
+      return '';
+    })
+    .filter((message) => Boolean(message));
+
+  return messages.length > 0
+    ? messages.join('; ')
+    : 'GitHub GraphQL request failed.';
 }
 
 function parseNextLink(linkHeader: string | null) {
