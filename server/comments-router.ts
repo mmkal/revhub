@@ -152,12 +152,13 @@ async function loadVisibleReviewComments(
   ref: PullRequestRef,
   token: string,
   githubGraphql: GitHubGraphql,
-) {
+): Promise<ReviewComment[]> {
   const threads: GitHubReviewThread[] = [];
   let after: string | null = null;
 
   while (true) {
-    const response = await githubGraphql<GitHubReviewThreadsQueryData>(
+    const response: { data: GitHubReviewThreadsQueryData } =
+      await githubGraphql<GitHubReviewThreadsQueryData>(
       REVIEW_THREADS_QUERY,
       {
         owner: ref.owner,

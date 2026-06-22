@@ -160,7 +160,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   );
 
   const handleCreateDraftComment = useStableCallback(
-    (range: SelectedLineRange, itemId: string) => {
+    (range: SelectedLineRange, itemId: string, initialMessage: string) => {
       const side = range.endSide ?? range.side;
       if (side == null) {
         return;
@@ -179,7 +179,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         metadata: {
           kind: 'draft',
           key: commentKey,
-          message: '',
+          message: initialMessage,
           range,
         },
       };
@@ -321,6 +321,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         savedComment = {
           author,
           avatarUrl: currentUser?.avatarUrl || null,
+          htmlUrl: null,
           key,
           message: trimmedMessage,
         };
@@ -347,6 +348,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
                 key: savedComment.key,
                 author: savedComment.author,
                 avatarUrl: savedComment.avatarUrl,
+                htmlUrl: savedComment.htmlUrl,
                 message: savedComment.message,
                 range: annotation.metadata.range,
               },
@@ -387,6 +389,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         key: savedComment.key,
         lineNumber: draftAnnotation.lineNumber,
         lineType,
+        htmlUrl: savedComment.htmlUrl,
         message: savedComment.message,
         range: draftAnnotation.metadata.range,
         side: draftAnnotation.side,
@@ -462,8 +465,12 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
           showReplyBox={threadState.isLast && !threadState.hasDraft}
           threadPosition={threadState.position}
           onDelete={handleRemoveComment}
-          onReply={() =>
-            handleCreateDraftComment(annotation.metadata.range, item.id)
+          onReply={(initialMessage) =>
+            handleCreateDraftComment(
+              annotation.metadata.range,
+              item.id,
+              initialMessage
+            )
           }
           onToggleSelection={handleToggleCommentSelection}
         />
@@ -515,7 +522,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
           if (context.item.type !== 'diff') {
             return;
           }
-          handleCreateDraftComment(range, context.item.id);
+          handleCreateDraftComment(range, context.item.id, '');
         },
         onLineSelectionEnd(range, context) {
           handleLineSelectionEnd(range, context.item);

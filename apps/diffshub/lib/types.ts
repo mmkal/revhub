@@ -13,6 +13,7 @@ export interface SavedCommentMetadata {
   key: string;
   author: string;
   avatarUrl: string | null;
+  htmlUrl: string | null;
   message: string;
   range: SelectedLineRange;
 }
@@ -48,6 +49,7 @@ export interface DiffsHubSavedCommentEvent {
   key: string;
   lineNumber: number;
   lineType: CommentLineType;
+  htmlUrl: string | null;
   message: string;
   range: SelectedLineRange;
   side: AnnotationSide;
@@ -66,6 +68,7 @@ export interface DiffsHubDraftCommentSaveInput {
 export interface DiffsHubDraftCommentSaveResult {
   author: string;
   avatarUrl: string | null;
+  htmlUrl: string | null;
   key: string;
   message: string;
 }
@@ -82,6 +85,7 @@ export interface DiffsHubSavedCommentEntry {
   key: string;
   lineNumber: number;
   lineType: CommentLineType;
+  htmlUrl: string | null;
   message: string;
   range: SelectedLineRange;
   side: AnnotationSide;

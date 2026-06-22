@@ -365,6 +365,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       return {
         author: response.comment.user.login,
         avatarUrl: response.comment.user.avatarUrl,
+        htmlUrl: response.comment.htmlUrl,
         key: reviewCommentKey(response.comment.id),
         message: response.comment.body,
       };
