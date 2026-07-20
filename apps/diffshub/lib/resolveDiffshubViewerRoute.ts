@@ -29,6 +29,12 @@ export function resolveDiffshubViewerRoute(
     requestedDomainInput == null || requestedDomainInput === ''
       ? undefined
       : requestedDomainInput;
+  const prefixedGitHubPath =
+    domain == null ? getPrefixedGitHubURLPath(pathSegments) : undefined;
+  if (prefixedGitHubPath != null) {
+    return { kind: 'redirect', target: prefixedGitHubPath };
+  }
+
   const joinedPath = `/${pathSegments.join('/')}`;
   const upstreamPath =
     domain == null ? normalizeGitHubPath(joinedPath) : joinedPath;
@@ -45,4 +51,42 @@ export function resolveDiffshubViewerRoute(
     upstreamPath,
     url: `https://${host}${upstreamPath}`,
   };
+}
+
+function getPrefixedGitHubURLPath(
+  pathSegments: readonly string[]
+): string | undefined {
+  const protocol = decodePathSegment(pathSegments[0]);
+  if (
+    protocol !== 'https:' &&
+    protocol !== 'http:' &&
+    protocol !== GITHUB_HOST
+  ) {
+    return undefined;
+  }
+
+  const hostSegmentIndex =
+    protocol === GITHUB_HOST ? 0 : pathSegments[1] === '' ? 2 : 1;
+  if (pathSegments[hostSegmentIndex] !== GITHUB_HOST) {
+    return undefined;
+  }
+
+  const githubPathSegments = pathSegments.slice(hostSegmentIndex + 1);
+  if (githubPathSegments.length === 0) {
+    return undefined;
+  }
+
+  return normalizeGitHubPath(`/${githubPathSegments.join('/')}`);
+}
+
+function decodePathSegment(segment: string | undefined): string | undefined {
+  if (segment == null) {
+    return undefined;
+  }
+
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }

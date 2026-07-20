@@ -51,6 +51,74 @@ describe('resolveDiffshubViewerRoute', () => {
   });
 
   describe('GitHub (default host) redirects', () => {
+    test('domain-relative GitHub PR URL prefixed after the app host redirects to canonical PR path', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          ['github.com', 'iterate', 'iterate', 'pull', '1655'],
+          undefined
+        )
+      ).toEqual({
+        kind: 'redirect',
+        target: '/iterate/iterate/pull/1655',
+      });
+    });
+
+    test('full GitHub PR URL prefixed after the app host redirects to canonical PR path', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          ['https:', 'github.com', 'iterate', 'iterate', 'pull', '1655'],
+          undefined
+        )
+      ).toEqual({
+        kind: 'redirect',
+        target: '/iterate/iterate/pull/1655',
+      });
+    });
+
+    test('full GitHub PR URL prefix tolerates an empty segment after the protocol', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          ['https:', '', 'github.com', 'iterate', 'iterate', 'pull', '1655'],
+          undefined
+        )
+      ).toEqual({
+        kind: 'redirect',
+        target: '/iterate/iterate/pull/1655',
+      });
+    });
+
+    test('framework-normalized full GitHub PR URL prefix redirects to canonical PR path', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          ['https%3A', 'github.com', 'iterate', 'iterate', 'pull', '1655'],
+          undefined
+        )
+      ).toEqual({
+        kind: 'redirect',
+        target: '/iterate/iterate/pull/1655',
+      });
+    });
+
+    test('full GitHub PR tab URL prefix redirects to canonical PR path', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          [
+            'http:',
+            'github.com',
+            'iterate',
+            'iterate',
+            'pull',
+            '1655',
+            'files',
+          ],
+          undefined
+        )
+      ).toEqual({
+        kind: 'redirect',
+        target: '/iterate/iterate/pull/1655',
+      });
+    });
+
     test('PR changes tab redirects to canonical PR path', () => {
       expect(
         resolveDiffshubViewerRoute(
@@ -126,6 +194,20 @@ describe('resolveDiffshubViewerRoute', () => {
   });
 
   describe('alternate domain', () => {
+    test('full URL-shaped paths render unchanged for alternate domains', () => {
+      expect(
+        resolveDiffshubViewerRoute(
+          ['https:', 'github.com', 'owner', 'repo', 'pull', '123'],
+          'gitlab.com'
+        )
+      ).toEqual({
+        domain: 'gitlab.com',
+        kind: 'render',
+        upstreamPath: '/https:/github.com/owner/repo/pull/123',
+        url: 'https://gitlab.com/https:/github.com/owner/repo/pull/123',
+      });
+    });
+
     test('renders against the requested host without rewriting', () => {
       expect(
         resolveDiffshubViewerRoute(
