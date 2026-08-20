@@ -11,10 +11,7 @@ export const UNGROUPED_GROUP_NAME = 'Other';
 // this repo. Groups are matched in order and the last match wins, so the most
 // general globs go first.
 export const DEFAULT_SUGGESTED_GROUPINGS = `Default: "**/*"
-Tests:
-  - "**/*.test.ts"
-  - "**/test/**"
-  - "**/*.spec.ts"
+Tests: ["**/*.test.ts", "**/test/**", "**/*.spec.ts"]
 Docs: "**/*.md"
 `;
 
