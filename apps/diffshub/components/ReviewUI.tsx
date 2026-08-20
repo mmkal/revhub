@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 
 import { DiffsHubGroupedViewer } from './DiffsHubGroupedViewer';
+import { FileGroupsDialog } from './FileGroupsDialog';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
@@ -185,31 +186,36 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     setFileGroupsText(loadFileGroupsText(window.localStorage, path));
   }, [path]);
 
+  const [fileGroupsDialogOpen, setFileGroupsDialogOpen] = useState(false);
   const handleEditFileGroups = useCallback(() => {
-    const stored = loadFileGroupsText(window.localStorage, path);
-    const input = window.prompt(
-      'File groups: YAML mapping of group name to glob(s). Last matching group wins. Leave empty to remove grouping.',
-      stored || DEFAULT_SUGGESTED_GROUPINGS
-    );
-    if (input == null) {
-      return;
-    }
-    if (input.trim() === '') {
-      saveFileGroupsText(window.localStorage, path, null);
-      setFileGroupsText(null);
-      return;
-    }
-    try {
-      parseFileGroupsConfig(input);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Invalid groups config.'
-      );
-      return;
-    }
-    saveFileGroupsText(window.localStorage, path, input);
-    setFileGroupsText(input);
-  }, [path]);
+    setFileGroupsDialogOpen(true);
+  }, []);
+  const handleCancelFileGroups = useCallback(() => {
+    setFileGroupsDialogOpen(false);
+  }, []);
+  const handleSubmitFileGroups = useCallback(
+    (input: string) => {
+      if (input.trim() === '') {
+        saveFileGroupsText(window.localStorage, path, null);
+        setFileGroupsText(null);
+        setFileGroupsDialogOpen(false);
+        return;
+      }
+      try {
+        parseFileGroupsConfig(input);
+      } catch (error) {
+        // Keep the dialog open so the user can fix their YAML in place.
+        toast.error(
+          error instanceof Error ? error.message : 'Invalid groups config.'
+        );
+        return;
+      }
+      saveFileGroupsText(window.localStorage, path, input);
+      setFileGroupsText(input);
+      setFileGroupsDialogOpen(false);
+    },
+    [path]
+  );
 
   const fileGroupsConfig = useMemo(() => {
     if (fileGroupsText == null) {
@@ -661,6 +667,13 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           errorMessage={errorMessage}
           onRetry={retryLoad}
           state={loadState}
+        />
+      )}
+      {fileGroupsDialogOpen && (
+        <FileGroupsDialog
+          initialValue={fileGroupsText || DEFAULT_SUGGESTED_GROUPINGS}
+          onCancel={handleCancelFileGroups}
+          onSubmit={handleSubmitFileGroups}
         />
       )}
     </ReviewGrid>

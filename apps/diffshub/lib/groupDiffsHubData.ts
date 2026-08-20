@@ -106,13 +106,22 @@ function groupTreeSource(
   const paths: string[] = [];
   const pathToItemId = new Map<string, string>();
   for (const groupName of orderedNames) {
-    for (const treePath of treePathsByGroup.get(groupName) || []) {
+    const treePaths = treePathsByGroup.get(groupName) || [];
+    for (const treePath of treePaths) {
       const groupedPath = `${groupName}/${treePath}`;
       paths.push(groupedPath);
       const itemId = source.pathToItemId.get(treePath);
       if (itemId != null) {
         pathToItemId.set(groupedPath, itemId);
       }
+    }
+    // When every path in the group sits under one top-level folder, the tree
+    // would path-compress the group folder into "Group/folder". Append a
+    // placeholder leaf (no item id, so clicking it is a no-op) to keep the
+    // group folder holding two children and therefore uncompressed. "~" so it
+    // sorts last if a sort other than input order is ever applied.
+    if (groupHasSingleTopLevelFolder(treePaths)) {
+      paths.push(`${groupName}/~group`);
     }
   }
 
@@ -122,4 +131,17 @@ function groupTreeSource(
   }));
 
   return { gitStatus, pathCount: paths.length, paths, pathToItemId };
+}
+
+function groupHasSingleTopLevelFolder(treePaths: readonly string[]): boolean {
+  if (treePaths.length === 0) {
+    return false;
+  }
+  const [first] = treePaths;
+  const slashIndex = first.indexOf('/');
+  if (slashIndex === -1) {
+    return false;
+  }
+  const topLevelFolder = first.slice(0, slashIndex + 1);
+  return treePaths.every((treePath) => treePath.startsWith(topLevelFolder));
 }

@@ -7,12 +7,16 @@ import { parseGitHubPullRef } from './githubReviewComments';
 // final group so nothing silently disappears from the viewer.
 export const UNGROUPED_GROUP_NAME = 'Other';
 
-// Prefill for the Groups prompt when the user has never configured groups for
-// this repo. Written in YAML flow style so it fits window.prompt's single-line
-// input. Groups are matched in order and the last match wins, so the most
+// Prefill for the Groups dialog when the user has never configured groups for
+// this repo. Groups are matched in order and the last match wins, so the most
 // general globs go first.
-export const DEFAULT_SUGGESTED_GROUPINGS =
-  '{Default: "**/*", Tests: ["**/*.test.ts", "**/test/**", "**/*.spec.ts"], Docs: "**/*.md"}';
+export const DEFAULT_SUGGESTED_GROUPINGS = `Default: "**/*"
+Tests:
+  - "**/*.test.ts"
+  - "**/test/**"
+  - "**/*.spec.ts"
+Docs: "**/*.md"
+`;
 
 export interface FileGroupsConfig {
   groupNames: string[];
