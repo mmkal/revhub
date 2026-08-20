@@ -1,6 +1,7 @@
 import type { CodeViewItem } from '@pierre/diffs';
 import type { GitStatusEntry } from '@pierre/trees';
 
+import { getCommentLineStats } from './commentLineStats';
 import { type FileGroupsConfig, UNGROUPED_GROUP_NAME } from './fileGroups';
 import { isDiffItem } from './isDiffItem';
 import type {
@@ -11,6 +12,8 @@ import type {
 
 export interface DiffsHubFileGroup {
   addedLines: number;
+  commentAddedLines: number;
+  commentDeletedLines: number;
   deletedLines: number;
   items: CodeViewItem<CommentMetadata>[];
   name: string;
@@ -51,7 +54,14 @@ export function groupDiffsHubData({
 
     let group = groupByName.get(groupName);
     if (group == null) {
-      group = { addedLines: 0, deletedLines: 0, items: [], name: groupName };
+      group = {
+        addedLines: 0,
+        commentAddedLines: 0,
+        commentDeletedLines: 0,
+        deletedLines: 0,
+        items: [],
+        name: groupName,
+      };
       groupByName.set(groupName, group);
     }
     group.items.push(item);
@@ -60,6 +70,9 @@ export function groupDiffsHubData({
         group.addedLines += hunk.additionLines;
         group.deletedLines += hunk.deletionLines;
       }
+      const commentStats = getCommentLineStats(item.fileDiff);
+      group.commentAddedLines += commentStats.commentAddedLines;
+      group.commentDeletedLines += commentStats.commentDeletedLines;
     }
   }
 

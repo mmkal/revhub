@@ -6,6 +6,7 @@ import {
 } from '@pierre/diffs';
 import type { FileTreeGitStatusPatch, GitStatusEntry } from '@pierre/trees';
 
+import { getCommentLineStats } from './commentLineStats';
 import { getPatchTreePathPrefix } from './gitPatchMetadata';
 import { mapChangeTypeToGitStatus } from './mapChangeTypeToGitStatus';
 import type {
@@ -59,6 +60,8 @@ export function createDiffsHubDataAccumulator(): DiffsHubDataAccumulator {
   return {
     diffStats: {
       addedLines: 0,
+      commentAddedLines: 0,
+      commentDeletedLines: 0,
       deletedLines: 0,
       fileCount: 0,
       totalLinesOfCode: 0,
@@ -91,6 +94,9 @@ export function appendFileDiffToDiffsHubData(
     diffStats.addedLines += hunk.additionLines;
     diffStats.deletedLines += hunk.deletionLines;
   }
+  const commentStats = getCommentLineStats(fileDiff);
+  diffStats.commentAddedLines += commentStats.commentAddedLines;
+  diffStats.commentDeletedLines += commentStats.commentDeletedLines;
 
   const path = fileDiff.name;
   const treePath = treePathPrefix == null ? path : `${treePathPrefix}/${path}`;

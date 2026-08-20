@@ -253,6 +253,19 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     loadState,
     treeSource,
   ]);
+
+  const groupStats = useMemo(
+    () =>
+      groupedData?.groups.map((group) => ({
+        addedLines: group.addedLines,
+        commentAddedLines: group.commentAddedLines,
+        commentDeletedLines: group.commentDeletedLines,
+        deletedLines: group.deletedLines,
+        fileCount: group.items.length,
+        name: group.name,
+      })),
+    [groupedData]
+  );
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
@@ -601,6 +614,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             className="[grid-area:viewer] md:[grid-area:tree]"
             commentSections={commentSections}
             diffStats={diffStats}
+            groupStats={groupStats}
             mobileOverlayOpen={fileTreeOverlayOpen}
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}

@@ -127,7 +127,22 @@ export interface DiffsHubFileTreeSource {
 
 export interface DiffsHubDiffStats {
   addedLines: number;
+  // How many of addedLines/deletedLines are comment-only, per the heuristic
+  // in commentLineStats.ts. Powers the Diff Stats "Exclude comments" toggle.
+  commentAddedLines: number;
+  commentDeletedLines: number;
   deletedLines: number;
   fileCount: number;
   totalLinesOfCode: number;
+}
+
+// Per-group slice of the diff stats, shown in the Diff Stats panel when file
+// groups are active. Derived client-side from the grouped viewer items.
+export interface DiffsHubGroupDiffStats {
+  addedLines: number;
+  commentAddedLines: number;
+  commentDeletedLines: number;
+  deletedLines: number;
+  fileCount: number;
+  name: string;
 }

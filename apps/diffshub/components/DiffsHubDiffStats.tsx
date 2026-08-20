@@ -1,14 +1,19 @@
 'use client';
 
 import { IconSymbolDiffstatFill } from '@pierre/icons';
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 import { StatItem } from './StatItem';
 import { StatusRow } from './StatusRow';
-import type { DiffsHubDiffStats as DiffsHubDiffStatsData } from '@/lib/types';
+import { Switch } from './Switch';
+import type {
+  DiffsHubDiffStats as DiffsHubDiffStatsData,
+  DiffsHubGroupDiffStats,
+} from '@/lib/types';
 
 interface DiffsHubDiffStatsProps {
   expanded: boolean;
+  groupStats?: readonly DiffsHubGroupDiffStats[];
   onToggle(): void;
   stats: DiffsHubDiffStatsData | null;
   streaming: boolean;
@@ -16,10 +21,16 @@ interface DiffsHubDiffStatsProps {
 
 export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
   expanded,
+  groupStats,
   onToggle,
   stats,
   streaming,
 }: DiffsHubDiffStatsProps) {
+  // Subtracts heuristically-detected comment-only changed lines from the
+  // Additions/Deletions counts, for a rough sense of how much actual code
+  // complexity a diff adds. Presentation-only: nothing outside this panel
+  // changes.
+  const [excludeComments, setExcludeComments] = useState(false);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F2') {
@@ -60,12 +71,20 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
           />
           <StatItem
             label="Additions"
-            value={stats.addedLines}
+            value={
+              excludeComments
+                ? stats.addedLines - stats.commentAddedLines
+                : stats.addedLines
+            }
             valueClassName="text-green-600 dark:text-green-400 font-semibold"
           />
           <StatItem
             label="Deletions"
-            value={stats.deletedLines}
+            value={
+              excludeComments
+                ? stats.deletedLines - stats.commentDeletedLines
+                : stats.deletedLines
+            }
             valueClassName="text-red-600 dark:text-red-400 font-semibold"
           />
           <StatItem
@@ -73,11 +92,65 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
             value={stats.totalLinesOfCode}
             valueClassName="text-foreground font-semibold"
           />
+          {groupStats != null && groupStats.length > 0 && (
+            <div className="mt-1">
+              {groupStats.map((group) => (
+                <GroupStatRow
+                  key={group.name}
+                  excludeComments={excludeComments}
+                  group={group}
+                />
+              ))}
+            </div>
+          )}
+          <label className="border-border/75 flex cursor-pointer items-center justify-between border-t py-1 pr-4 text-[12px] md:pr-0">
+            <span className="text-muted-foreground">Exclude comments</span>
+            <Switch
+              checked={excludeComments}
+              onCheckedChange={setExcludeComments}
+            />
+          </label>
         </div>
       )}
     </>
   );
 });
+
+const GROUP_STAT_NUMBER_FORMATTER = new Intl.NumberFormat('en-US');
+
+function GroupStatRow({
+  excludeComments,
+  group,
+}: {
+  excludeComments: boolean;
+  group: DiffsHubGroupDiffStats;
+}) {
+  const addedLines = excludeComments
+    ? group.addedLines - group.commentAddedLines
+    : group.addedLines;
+  const deletedLines = excludeComments
+    ? group.deletedLines - group.commentDeletedLines
+    : group.deletedLines;
+  return (
+    <div className="border-border/75 flex items-center justify-between gap-2 border-t py-1 pr-4 text-[12px] md:pr-0">
+      <div className="text-muted-foreground min-w-0 truncate">{group.name}</div>
+      <span
+        className="flex shrink-0 items-center gap-1.5 text-right tabular-nums"
+        style={{ fontFamily: 'var(--font-berkeley-mono)' }}
+      >
+        <span className="text-muted-foreground">
+          {GROUP_STAT_NUMBER_FORMATTER.format(group.fileCount)}
+        </span>
+        <span className="font-semibold text-green-600 dark:text-green-400">
+          +{GROUP_STAT_NUMBER_FORMATTER.format(addedLines)}
+        </span>
+        <span className="font-semibold text-red-600 dark:text-red-400">
+          −{GROUP_STAT_NUMBER_FORMATTER.format(deletedLines)}
+        </span>
+      </span>
+    </div>
+  );
+}
 
 function StreamingIndicator() {
   return (

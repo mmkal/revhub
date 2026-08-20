@@ -48,6 +48,7 @@ import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 import type {
   DiffsHubDiffStats as DiffsHubDiffStatsData,
   DiffsHubFileTreeSource,
+  DiffsHubGroupDiffStats,
   DiffsHubSavedCommentEntry,
   DiffsHubSavedCommentItem,
 } from '@/lib/types';
@@ -61,6 +62,7 @@ interface DiffsHubSidebarProps {
   className?: string;
   commentSections: readonly DiffsHubSavedCommentItem[];
   diffStats: DiffsHubDiffStatsData | null;
+  groupStats?: readonly DiffsHubGroupDiffStats[];
   mobileOverlayOpen?: boolean;
   onMobileClose(): void;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
@@ -75,6 +77,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   className,
   commentSections,
   diffStats,
+  groupStats,
   mobileOverlayOpen = false,
   onMobileClose,
   onSelectComment,
@@ -307,6 +310,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
         </div>
         <DiffsHubDiffStats
           expanded={activeStatusPanel === 'diffStats'}
+          groupStats={groupStats}
           onToggle={() => toggleStatusPanel('diffStats')}
           stats={diffStats}
           streaming={streaming}
