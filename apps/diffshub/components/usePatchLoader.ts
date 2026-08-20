@@ -470,6 +470,11 @@ export function usePatchLoader({
 
         setCommentFileByItemId(new Map(accumulator.itemIdToFile));
         setDiffStats({ ...accumulator.diffStats });
+        // Mirror the complete item list into state. The mounted (uncontrolled)
+        // viewer ignores initialItems updates — streamed batches reached it
+        // through addItems — but grouped mode partitions items from this state
+        // once the load settles, so it must contain every streamed item.
+        setInitialItems(accumulator.items.slice());
         setLoadState('ready');
       } catch (error) {
         if (!isCurrentRequest()) {

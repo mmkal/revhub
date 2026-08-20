@@ -30,6 +30,11 @@ const nextConfig = {
   reactStrictMode: false,
   reactCompiler: true,
   devIndicators: false,
+  // The README (and the API server's OAuth appBaseUrl) use 127.0.0.1, but
+  // Next 16 serves dev resources from localhost and blocks other origins by
+  // default — leaving the page server-rendered but never hydrated. Allow the
+  // loopback IP so both hostnames work in dev.
+  allowedDevOrigins: ['127.0.0.1'],
   experimental: {
     cssChunking: 'strict',
   },

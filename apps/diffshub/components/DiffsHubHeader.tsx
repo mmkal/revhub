@@ -13,6 +13,7 @@ import {
   IconEyeSlash,
   IconFileTreeFill,
   IconGearFill,
+  IconLayers,
   IconShare,
   IconSymbolDiffstat,
 } from '@pierre/icons';
@@ -61,12 +62,14 @@ interface HeaderProps {
   darkThemeName: DarkThemeName;
   diffIndicators: DiffIndicators;
   diffStyle: 'split' | 'unified';
+  fileGroupsActive: boolean;
   fileTreeAvailable: boolean;
   fileTreeOverlayOpen: boolean;
   initialUrl: string;
   lightThemeName: LightThemeName;
   lineNumbers: boolean;
   overflow: 'wrap' | 'scroll';
+  onEditFileGroups(): void;
   onToggleCollapseMode(): void;
   onToggleFileTreeOverlay(): void;
   setColorMode(mode: ColorMode): void;
@@ -87,12 +90,14 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   darkThemeName,
   diffIndicators,
   diffStyle,
+  fileGroupsActive,
   fileTreeAvailable,
   fileTreeOverlayOpen,
   initialUrl,
   lightThemeName,
   lineNumbers,
   overflow,
+  onEditFileGroups,
   onToggleCollapseMode,
   onToggleFileTreeOverlay,
   setColorMode,
@@ -195,6 +200,20 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
                 <IconDiffSplit className="size-4 md:size-3" />
               ) : (
                 <IconDiffUnified className="size-4 md:size-3" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-md"
+              aria-pressed={fileGroupsActive}
+              title="Group files by glob patterns"
+              className={cn(CHROME_ICON_BUTTON_CLASS, 'relative')}
+              onClick={onEditFileGroups}
+            >
+              <IconLayers className="size-4 md:size-3" />
+              {fileGroupsActive && (
+                <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full border-[1px] border-[var(--diffshub-sidebar-bg)] bg-blue-500 dark:bg-blue-400" />
               )}
             </Button>
             <Button

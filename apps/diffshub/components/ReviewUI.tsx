@@ -12,7 +12,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
 
+import { DiffsHubGroupedViewer } from './DiffsHubGroupedViewer';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
@@ -26,6 +28,13 @@ import {
 } from '@/components/themeController';
 import { applyGitHubReviewComments } from '@/lib/applyGitHubReviewComments';
 import { preloadAvatars } from '@/lib/annotation';
+import {
+  DEFAULT_SUGGESTED_GROUPINGS,
+  loadFileGroupsText,
+  parseFileGroupsConfig,
+  saveFileGroupsText,
+} from '@/lib/fileGroups';
+import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
 import {
   annotationSideToGitHubSide,
   deleteReviewComment,
@@ -168,6 +177,76 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     viewerRef,
   });
   const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
+  // The raw YAML groups config for this repo. Kept in localStorage (loaded
+  // after mount — it's a browser-only store) so it survives reloads and
+  // applies to every PR in the same repo.
+  const [fileGroupsText, setFileGroupsText] = useState<string | null>(null);
+  useEffect(() => {
+    setFileGroupsText(loadFileGroupsText(window.localStorage, path));
+  }, [path]);
+
+  const handleEditFileGroups = useCallback(() => {
+    const stored = loadFileGroupsText(window.localStorage, path);
+    const input = window.prompt(
+      'File groups: YAML mapping of group name to glob(s). Last matching group wins. Leave empty to remove grouping.',
+      stored || DEFAULT_SUGGESTED_GROUPINGS
+    );
+    if (input == null) {
+      return;
+    }
+    if (input.trim() === '') {
+      saveFileGroupsText(window.localStorage, path, null);
+      setFileGroupsText(null);
+      return;
+    }
+    try {
+      parseFileGroupsConfig(input);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Invalid groups config.'
+      );
+      return;
+    }
+    saveFileGroupsText(window.localStorage, path, input);
+    setFileGroupsText(input);
+  }, [path]);
+
+  const fileGroupsConfig = useMemo(() => {
+    if (fileGroupsText == null) {
+      return null;
+    }
+    try {
+      return parseFileGroupsConfig(fileGroupsText);
+    } catch (error) {
+      console.warn('Ignoring invalid file groups config', error);
+      return null;
+    }
+  }, [fileGroupsText]);
+
+  // Grouping applies only once the patch has fully loaded: streamed loads
+  // render ungrouped while items arrive, then regroup when the load settles.
+  const groupedData = useMemo(() => {
+    if (
+      fileGroupsConfig == null ||
+      loadState !== 'ready' ||
+      treeSource == null ||
+      commentFileByItemId == null
+    ) {
+      return null;
+    }
+    return groupDiffsHubData({
+      config: fileGroupsConfig,
+      itemIdToFile: commentFileByItemId,
+      items: initialItems,
+      treeSource,
+    });
+  }, [
+    commentFileByItemId,
+    fileGroupsConfig,
+    initialItems,
+    loadState,
+    treeSource,
+  ]);
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
@@ -496,6 +575,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         overflow={overflow}
         fileTreeOverlayOpen={fileTreeOverlayOpen}
         fileTreeAvailable={treeSource != null}
+        fileGroupsActive={fileGroupsConfig != null}
+        onEditFileGroups={handleEditFileGroups}
         onToggleCollapseMode={handleToggleCollapseMode}
         onToggleFileTreeOverlay={handleToggleFileTreeOverlay}
         setColorMode={setColorMode}
@@ -518,35 +599,62 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
             scrollRef={scrollRef}
-            source={treeSource}
+            source={groupedData == null ? treeSource : groupedData.treeSource}
             streaming={loadState === 'streaming'}
             themeCycle={themeCycle}
             onSelectItem={handleSelectTreeItem}
           />
-          <DiffsHubViewer
-            key={viewerKey}
-            className="[grid-area:viewer]"
-            diffStyle={diffStyle}
-            overflow={overflow}
-            showBackgrounds={showBackgrounds}
-            diffIndicators={diffIndicators}
-            lineNumbers={lineNumbers}
-            scrollRef={scrollRef}
-            themeType={colorMode}
-            viewerRef={viewerRef}
-            initialItems={initialItems}
-            currentUser={currentUser}
-            onCommentDeleted={handleCommentDeleted}
-            onCommentSaved={handleCommentSaved}
-            onDeleteSavedComment={
-              pullRef == null ? undefined : handleDeleteGitHubSavedComment
-            }
-            onSaveDraftComment={
-              pullRef == null ? undefined : handleSaveGitHubDraftComment
-            }
-            onLineLinkChange={onLineLinkChange}
-            onViewerReady={handleViewerReady}
-          />
+          {groupedData == null ? (
+            <DiffsHubViewer
+              key={viewerKey}
+              className="[grid-area:viewer]"
+              diffStyle={diffStyle}
+              overflow={overflow}
+              showBackgrounds={showBackgrounds}
+              diffIndicators={diffIndicators}
+              lineNumbers={lineNumbers}
+              scrollRef={scrollRef}
+              themeType={colorMode}
+              viewerRef={viewerRef}
+              initialItems={initialItems}
+              currentUser={currentUser}
+              onCommentDeleted={handleCommentDeleted}
+              onCommentSaved={handleCommentSaved}
+              onDeleteSavedComment={
+                pullRef == null ? undefined : handleDeleteGitHubSavedComment
+              }
+              onSaveDraftComment={
+                pullRef == null ? undefined : handleSaveGitHubDraftComment
+              }
+              onLineLinkChange={onLineLinkChange}
+              onViewerReady={handleViewerReady}
+            />
+          ) : (
+            <DiffsHubGroupedViewer
+              key={`${viewerKey}:${fileGroupsText}`}
+              className="[grid-area:viewer]"
+              diffStyle={diffStyle}
+              overflow={overflow}
+              showBackgrounds={showBackgrounds}
+              diffIndicators={diffIndicators}
+              lineNumbers={lineNumbers}
+              scrollRef={scrollRef}
+              themeType={colorMode}
+              viewerRef={viewerRef}
+              groups={groupedData.groups}
+              currentUser={currentUser}
+              onCommentDeleted={handleCommentDeleted}
+              onCommentSaved={handleCommentSaved}
+              onDeleteSavedComment={
+                pullRef == null ? undefined : handleDeleteGitHubSavedComment
+              }
+              onSaveDraftComment={
+                pullRef == null ? undefined : handleSaveGitHubDraftComment
+              }
+              onLineLinkChange={onLineLinkChange}
+              onViewerReady={handleViewerReady}
+            />
+          )}
         </>
       ) : (
         <DiffsHubStatusPanel
