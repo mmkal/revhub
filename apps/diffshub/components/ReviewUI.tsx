@@ -187,6 +187,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         const response = await getPullRequest(currentPullRef);
         if (!canceled) {
           setPullInfo(response.pull);
+          if (response.pull == null && response.warning) {
+            // Unauthenticated requests share GitHub's per-IP quota, so this
+            // is usually a rate limit: say so instead of silently hiding the
+            // description panel and the since-picker.
+            toast.warning(response.warning, { id: 'pull-info-warning' });
+          }
         }
       } catch (error) {
         console.warn('Failed to load GitHub pull request info', error);
@@ -201,6 +207,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         const response = await getPullTimeline(currentPullRef);
         if (!canceled) {
           setPullTimeline(response.entries);
+          if (response.entries.length === 0 && response.warning) {
+            toast.warning(response.warning, { id: 'pull-info-warning' });
+          }
         }
       } catch (error) {
         console.warn('Failed to load GitHub pull request timeline', error);
