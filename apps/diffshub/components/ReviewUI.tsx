@@ -18,6 +18,7 @@ import { DiffsHubGroupedViewer } from './DiffsHubGroupedViewer';
 import { FileGroupsDialog } from './FileGroupsDialog';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
+import { DiffsHubPullRequestPanel } from './DiffsHubPullRequestPanel';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
 import { DiffsHubViewer } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
@@ -42,11 +43,13 @@ import {
   getConfig,
   getComments,
   getMe,
+  getPullRequest,
   githubOAuthSignInPath,
   isAuthRequiredError,
   parseReviewCommentKey,
   parseGitHubPullRef,
   postReviewComment,
+  type PullRequestInfo,
   RedirectingToGitHubSignInError,
   reviewCommentKey,
   type ReviewComment,
@@ -178,6 +181,34 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     viewerRef,
   });
   const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
+  const [pullInfo, setPullInfo] = useState<PullRequestInfo | null>(null);
+  useEffect(() => {
+    if (pullRef == null) {
+      setPullInfo(null);
+      return;
+    }
+
+    const currentPullRef = pullRef;
+    let canceled = false;
+    async function loadPullInfo() {
+      try {
+        const response = await getPullRequest(currentPullRef);
+        if (!canceled) {
+          setPullInfo(response.pull);
+        }
+      } catch (error) {
+        console.warn('Failed to load GitHub pull request info', error);
+        if (!canceled) {
+          setPullInfo(null);
+        }
+      }
+    }
+
+    void loadPullInfo();
+    return () => {
+      canceled = true;
+    };
+  }, [pullRef]);
   // The raw YAML groups config for this repo. Kept in localStorage (loaded
   // after mount — it's a browser-only store) so it survives reloads and
   // applies to every PR in the same repo.
@@ -624,10 +655,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             themeCycle={themeCycle}
             onSelectItem={handleSelectTreeItem}
           />
-          {groupedData == null ? (
-            <DiffsHubViewer
-              key={viewerKey}
-              className="[grid-area:viewer]"
+          <div className="flex min-h-0 min-w-0 flex-col [grid-area:viewer]">
+            {pullInfo != null && <DiffsHubPullRequestPanel pull={pullInfo} />}
+            {groupedData == null ? (
+              <DiffsHubViewer
+                key={viewerKey}
+                className="min-h-0 flex-1"
               diffStyle={diffStyle}
               overflow={overflow}
               showBackgrounds={showBackgrounds}
@@ -652,7 +685,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           ) : (
             <DiffsHubGroupedViewer
               key={`${viewerKey}:${fileGroupsText}`}
-              className="[grid-area:viewer]"
+              className="min-h-0 flex-1"
               diffStyle={diffStyle}
               overflow={overflow}
               showBackgrounds={showBackgrounds}
@@ -674,7 +707,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               onLineLinkChange={onLineLinkChange}
               onViewerReady={handleViewerReady}
             />
-          )}
+            )}
+          </div>
         </>
       ) : (
         <DiffsHubStatusPanel

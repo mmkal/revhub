@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { githubErrorMessage, parseGithubResponseBody } from "./github-api-error";
 import { createCommentsRouter } from "./comments-router";
 import {
+  normalizePullRequestInfo,
   normalizeUser,
   type GitHubUser,
 } from "./github-review-comments";
@@ -18,6 +19,7 @@ import { parseGithubPullUrl, type PullRequestRef } from "../src/shared/github";
 type GitHubPull = {
   number: number;
   title: string;
+  body: string | null;
   state: string;
   html_url: string;
   user: GitHubUser;
@@ -248,6 +250,30 @@ app.post(
     delete req.session.deviceAuth;
 
     res.json({ status: "complete", user: req.session.user, returnTo });
+  }),
+);
+
+app.get(
+  "/api/pull",
+  asyncHandler(async (req, res) => {
+    const ref = pullRefFromQuery(req);
+    const token = req.session.accessToken;
+    const pull = await githubJson<GitHubPull>(pullApiPath(ref), { token }).catch((error) => {
+      if (error instanceof HttpError && error.status === 403 && !token) {
+        return null;
+      }
+      throw error;
+    });
+
+    if (!pull) {
+      res.json({
+        pull: null,
+        warning: "GitHub API request failed. Sign in with GitHub to load the pull request description.",
+      });
+      return;
+    }
+
+    res.json({ pull: normalizePullRequestInfo(pull.data) });
   }),
 );
 

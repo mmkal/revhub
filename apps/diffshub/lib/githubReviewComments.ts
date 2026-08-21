@@ -131,6 +131,21 @@ export function getComments(ref: GitHubPullRef) {
   );
 }
 
+export interface PullRequestInfo {
+  number: number;
+  title: string;
+  body: string;
+  state: string;
+  htmlUrl: string;
+  author: SessionUser;
+}
+
+export function getPullRequest(ref: GitHubPullRef) {
+  return apiFetch<{ pull: PullRequestInfo | null; warning?: string }>(
+    `/api/pull?owner=${encodeURIComponent(ref.owner)}&repo=${encodeURIComponent(ref.repo)}&pull=${ref.pull}`
+  );
+}
+
 export function postReviewComment(input: {
   ref: GitHubPullRef;
   path: string;

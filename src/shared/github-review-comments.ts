@@ -293,3 +293,34 @@ export function normalizeReviewThreads(threads: GitHubReviewThread[]): ReviewCom
 
   return comments;
 }
+
+// Subset of GitHub's pull request payload needed for the PR description
+// panel, plus its normalized client-facing shape.
+export type GitHubPullSummary = {
+  number: number;
+  title: string;
+  body: string | null;
+  state: string;
+  html_url: string;
+  user: GitHubUser | null;
+};
+
+export type PullRequestInfo = {
+  number: number;
+  title: string;
+  body: string;
+  state: string;
+  htmlUrl: string;
+  author: SessionUser;
+};
+
+export function normalizePullRequestInfo(pull: GitHubPullSummary): PullRequestInfo {
+  return {
+    number: pull.number,
+    title: pull.title,
+    body: pull.body || "",
+    state: pull.state,
+    htmlUrl: pull.html_url,
+    author: normalizeUser(pull.user),
+  };
+}
