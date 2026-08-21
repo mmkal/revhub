@@ -20,6 +20,7 @@ import { DiffsHubViewer } from './DiffsHubViewer';
 import { useChromeThemeProps } from './useChromeThemeProps';
 import { cn } from '@/lib/cn';
 import type { SessionUser } from '@/lib/githubReviewComments';
+import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import type { DiffsHubFileGroup } from '@/lib/groupDiffsHubData';
 import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
 import type {
@@ -31,6 +32,18 @@ import type {
 } from '@/lib/types';
 
 type GroupHandle = CodeViewHandle<CommentMetadata>;
+
+// The dispatcher handle, extended with the one query that needs to see across
+// sections: the item at the top of the first open section's viewport.
+export interface GroupedCodeViewHandle extends GroupHandle {
+  getTopVisibleItemId(): string | undefined;
+}
+
+export function isGroupedCodeViewHandle(
+  handle: GroupHandle
+): handle is GroupedCodeViewHandle {
+  return 'getTopVisibleItemId' in handle;
+}
 
 interface DiffsHubGroupedViewerProps {
   className?: string;
@@ -49,6 +62,8 @@ interface DiffsHubGroupedViewerProps {
   onViewerReady(): void;
   overflow: 'wrap' | 'scroll';
   scrollRef: RefObject<HTMLDivElement | null>;
+  // Present only while a search query is active; shows per-group hit counts.
+  searchMatchCountsByGroup?: ReadonlyMap<string, number>;
   showBackgrounds: boolean;
   themeType: ThemeTypes;
   viewerRef: RefObject<GroupHandle | null>;
@@ -75,6 +90,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
   onViewerReady,
   overflow,
   scrollRef,
+  searchMatchCountsByGroup,
   showBackgrounds,
   themeType,
   viewerRef,
@@ -130,7 +146,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
     return false;
   });
 
-  const dispatcher = useMemo<GroupHandle>(() => {
+  const dispatcher = useMemo<GroupedCodeViewHandle>(() => {
     const handles = groupHandlesRef.current;
     let lastRouted: GroupHandle | undefined;
     const findOwnerName = (id: string): string | undefined => {
@@ -211,6 +227,18 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
       getInstance() {
         return lastRouted?.getInstance();
       },
+      getTopVisibleItemId() {
+        for (const [name, handle] of handles) {
+          if (handle == null || closedGroupsRef.current.has(name)) {
+            continue;
+          }
+          const itemId = getTopVisibleItemId(handle);
+          if (itemId != null) {
+            return itemId;
+          }
+        }
+        return undefined;
+      },
     };
   }, [openGroup]);
 
@@ -274,6 +302,21 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
                 {group.items.length}{' '}
                 {group.items.length === 1 ? 'file' : 'files'}
               </span>
+              {searchMatchCountsByGroup != null && (
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 text-[11px] tabular-nums',
+                    (searchMatchCountsByGroup.get(group.name) || 0) > 0
+                      ? 'bg-[color-mix(in_srgb,currentColor_15%,transparent)]'
+                      : 'opacity-40'
+                  )}
+                >
+                  {searchMatchCountsByGroup.get(group.name) || 0}{' '}
+                  {searchMatchCountsByGroup.get(group.name) === 1
+                    ? 'match'
+                    : 'matches'}
+                </span>
+              )}
               <span className="ml-auto flex items-center gap-2 font-mono text-xs">
                 <span className="text-[light-dark(#16a994,#00cab1)]">
                   +{group.addedLines}

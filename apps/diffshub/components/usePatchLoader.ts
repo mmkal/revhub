@@ -533,7 +533,7 @@ function getLineHashApplyKey(viewerKey: number, hash: string): string {
   return `${viewerKey}:${hash}`;
 }
 
-function applyDiffsHubLineHashTarget(
+export function applyDiffsHubLineHashTarget(
   viewer: CodeViewHandle<CommentMetadata>,
   target: DiffsHubLineHashTarget
 ): boolean {

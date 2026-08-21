@@ -14,7 +14,10 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
-import { DiffsHubGroupedViewer } from './DiffsHubGroupedViewer';
+import {
+  DiffsHubGroupedViewer,
+  isGroupedCodeViewHandle,
+} from './DiffsHubGroupedViewer';
 import { FileGroupsDialog } from './FileGroupsDialog';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
@@ -22,7 +25,7 @@ import { DiffsHubPullRequestPanel } from './DiffsHubPullRequestPanel';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
 import { DiffsHubViewer } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
-import { usePatchLoader } from './usePatchLoader';
+import { applyDiffsHubLineHashTarget, usePatchLoader } from './usePatchLoader';
 import { useThemeCycle } from './useThemeCycle';
 import {
   docsThemeCatalog,
@@ -37,6 +40,8 @@ import {
   saveFileGroupsText,
 } from '@/lib/fileGroups';
 import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
+import { type DiffSearchMatch, searchDiffItems } from '@/lib/searchDiffHunks';
+import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import {
   annotationSideToGitHubSide,
   deleteReviewComment,
@@ -297,6 +302,117 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       })),
     [groupedData]
   );
+
+  // Browser-style find over hunk lines. Native Cmd+F only sees rendered
+  // (virtualized) rows, so matching runs over the data and navigation goes
+  // through the viewer handle (which in grouped mode also opens the section).
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIndex, setSearchMatchIndex] = useState(-1);
+  const searchItems = useMemo(
+    () =>
+      groupedData == null
+        ? initialItems
+        : groupedData.groups.flatMap((group) => group.items),
+    [groupedData, initialItems]
+  );
+  const searchMatches = useMemo(
+    () => searchDiffItems(searchItems, searchQuery),
+    [searchItems, searchQuery]
+  );
+  const searchMatchCountsByGroup = useMemo(() => {
+    if (groupedData == null || searchQuery === '') {
+      return undefined;
+    }
+    const groupNameByItemId = new Map<string, string>();
+    for (const group of groupedData.groups) {
+      for (const item of group.items) {
+        groupNameByItemId.set(item.id, group.name);
+      }
+    }
+    const counts = new Map<string, number>(
+      groupedData.groups.map((group) => [group.name, 0])
+    );
+    for (const match of searchMatches) {
+      const groupName = groupNameByItemId.get(match.itemId);
+      if (groupName != null) {
+        counts.set(groupName, (counts.get(groupName) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [groupedData, searchMatches, searchQuery]);
+
+  const jumpToSearchMatch = useCallback((match: DiffSearchMatch) => {
+    const viewer = viewerRef.current;
+    if (viewer == null) {
+      return;
+    }
+    applyDiffsHubLineHashTarget(viewer, {
+      itemId: match.itemId,
+      range: { start: match.lineNumber, end: match.lineNumber, side: match.side },
+    });
+  }, []);
+
+  // The first jump for a new query lands on the first match at or after the
+  // file currently at the top of the viewport (the first open section's
+  // viewport in grouped mode), like a browser find continuing from where you
+  // are. Falls back to the first match when nothing has rendered yet.
+  const findSearchStartIndex = useCallback(
+    (matches: readonly DiffSearchMatch[]): number => {
+      const viewer = viewerRef.current;
+      if (viewer == null) {
+        return 0;
+      }
+      const topItemId = isGroupedCodeViewHandle(viewer)
+        ? viewer.getTopVisibleItemId()
+        : getTopVisibleItemId(viewer);
+      if (topItemId == null) {
+        return 0;
+      }
+      const orderByItemId = new Map(
+        searchItems.map((item, index) => [item.id, index])
+      );
+      const topOrder = orderByItemId.get(topItemId);
+      if (topOrder == null) {
+        return 0;
+      }
+      const index = matches.findIndex(
+        (match) => (orderByItemId.get(match.itemId) || 0) >= topOrder
+      );
+      return index === -1 ? 0 : index;
+    },
+    [searchItems]
+  );
+
+  useEffect(() => {
+    if (searchMatches.length === 0) {
+      setSearchMatchIndex(-1);
+      if (searchQuery === '') {
+        viewerRef.current?.setSelectedLines(null);
+      }
+      return;
+    }
+    const index = findSearchStartIndex(searchMatches);
+    setSearchMatchIndex(index);
+    jumpToSearchMatch(searchMatches[index]);
+  }, [findSearchStartIndex, jumpToSearchMatch, searchMatches, searchQuery]);
+
+  const handleSearchNext = useCallback(() => {
+    if (searchMatches.length === 0) {
+      return;
+    }
+    const next = (searchMatchIndex + 1) % searchMatches.length;
+    setSearchMatchIndex(next);
+    jumpToSearchMatch(searchMatches[next]);
+  }, [jumpToSearchMatch, searchMatchIndex, searchMatches]);
+  const handleSearchPrevious = useCallback(() => {
+    if (searchMatches.length === 0) {
+      return;
+    }
+    const previous =
+      (searchMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+    setSearchMatchIndex(previous);
+    jumpToSearchMatch(searchMatches[previous]);
+  }, [jumpToSearchMatch, searchMatchIndex, searchMatches]);
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
@@ -626,7 +742,13 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         fileTreeOverlayOpen={fileTreeOverlayOpen}
         fileTreeAvailable={treeSource != null}
         fileGroupsActive={fileGroupsConfig != null}
+        searchCurrentMatchIndex={searchMatchIndex}
+        searchMatchCount={searchMatches.length}
+        searchQueryActive={searchQuery !== ''}
         onEditFileGroups={handleEditFileGroups}
+        onSearchNext={handleSearchNext}
+        onSearchPrevious={handleSearchPrevious}
+        onSearchQueryChange={setSearchQuery}
         onToggleCollapseMode={handleToggleCollapseMode}
         onToggleFileTreeOverlay={handleToggleFileTreeOverlay}
         setColorMode={setColorMode}
@@ -695,6 +817,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               themeType={colorMode}
               viewerRef={viewerRef}
               groups={groupedData.groups}
+              searchMatchCountsByGroup={searchMatchCountsByGroup}
               currentUser={currentUser}
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}

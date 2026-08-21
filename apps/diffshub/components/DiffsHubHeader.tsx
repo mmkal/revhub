@@ -32,6 +32,7 @@ import {
 
 import { CHROME_ICON_BUTTON_CLASS } from './chromeButtonStyles';
 import { DiffsHubLogo } from './DiffsHubLogo';
+import { DiffsHubSearchBox } from './DiffsHubSearchBox';
 import { DiffUrlForm } from './DiffUrlForm';
 import { useChromeThemeProps } from './useChromeThemeProps';
 import { Button } from '@/components/Button';
@@ -69,7 +70,13 @@ interface HeaderProps {
   lightThemeName: LightThemeName;
   lineNumbers: boolean;
   overflow: 'wrap' | 'scroll';
+  searchCurrentMatchIndex: number;
+  searchMatchCount: number;
+  searchQueryActive: boolean;
   onEditFileGroups(): void;
+  onSearchNext(): void;
+  onSearchPrevious(): void;
+  onSearchQueryChange(query: string): void;
   onToggleCollapseMode(): void;
   onToggleFileTreeOverlay(): void;
   setColorMode(mode: ColorMode): void;
@@ -97,7 +104,13 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   lightThemeName,
   lineNumbers,
   overflow,
+  searchCurrentMatchIndex,
+  searchMatchCount,
+  searchQueryActive,
   onEditFileGroups,
+  onSearchNext,
+  onSearchPrevious,
+  onSearchQueryChange,
   onToggleCollapseMode,
   onToggleFileTreeOverlay,
   setColorMode,
@@ -164,6 +177,15 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
           <IconFileTreeFill className="size-4 md:size-3" />
         </Button>
         <div className="flex items-center gap-2">
+          <DiffsHubSearchBox
+            className="hidden md:flex"
+            currentMatchIndex={searchCurrentMatchIndex}
+            matchCount={searchMatchCount}
+            queryActive={searchQueryActive}
+            onNext={onSearchNext}
+            onPrevious={onSearchPrevious}
+            onQueryChange={onSearchQueryChange}
+          />
           {showExternalLink && (
             <>
               <Button
