@@ -1,3 +1,4 @@
+import type { PullTimelineEntry } from '../../../src/shared/github-review-comments';
 import type { AnnotationSide } from '@pierre/diffs';
 
 import type { CommentLineType } from './types';
@@ -138,6 +139,15 @@ export interface PullRequestInfo {
   state: string;
   htmlUrl: string;
   author: SessionUser;
+  headSha: string;
+}
+
+export type { PullTimelineEntry } from '../../../src/shared/github-review-comments';
+
+export function getPullTimeline(ref: GitHubPullRef) {
+  return apiFetch<{ entries: PullTimelineEntry[]; warning?: string }>(
+    `/api/pull/timeline?owner=${encodeURIComponent(ref.owner)}&repo=${encodeURIComponent(ref.repo)}&pull=${ref.pull}`
+  );
 }
 
 export function getPullRequest(ref: GitHubPullRef) {

@@ -303,6 +303,7 @@ export type GitHubPullSummary = {
   state: string;
   html_url: string;
   user: GitHubUser | null;
+  head: { sha: string };
 };
 
 export type PullRequestInfo = {
@@ -312,6 +313,7 @@ export type PullRequestInfo = {
   state: string;
   htmlUrl: string;
   author: SessionUser;
+  headSha: string;
 };
 
 export function normalizePullRequestInfo(pull: GitHubPullSummary): PullRequestInfo {
@@ -322,5 +324,79 @@ export function normalizePullRequestInfo(pull: GitHubPullSummary): PullRequestIn
     state: pull.state,
     htmlUrl: pull.html_url,
     author: normalizeUser(pull.user),
+    headSha: pull.head.sha,
   };
+}
+
+// Subsets of GitHub's pull commits / reviews payloads used to build the
+// "diff since…" picker. Both kinds resolve to a SHA: a commit to itself, a
+// review to the PR head it was submitted against.
+export type GitHubPullCommit = {
+  sha: string;
+  commit: {
+    message: string;
+    author: { date: string } | null;
+    committer: { date: string } | null;
+  };
+  author: GitHubUser | null;
+  parents: { sha: string }[];
+};
+
+export type GitHubPullReview = {
+  id: number;
+  commit_id: string | null;
+  state: string;
+  submitted_at?: string | null;
+  user: GitHubUser | null;
+};
+
+export type PullTimelineEntry =
+  | {
+      kind: "commit";
+      sha: string;
+      subject: string;
+      author: SessionUser;
+      date: string;
+      isMerge: boolean;
+    }
+  | {
+      kind: "review";
+      id: number;
+      sha: string;
+      reviewer: SessionUser;
+      state: string;
+      date: string;
+    };
+
+// Newest first, commits and reviews interleaved by time. Pending reviews and
+// reviews without a commit id can't anchor a diff range and are dropped.
+export function normalizePullTimeline(
+  commits: GitHubPullCommit[],
+  reviews: GitHubPullReview[],
+): PullTimelineEntry[] {
+  const entries: PullTimelineEntry[] = [];
+  for (const commit of commits) {
+    entries.push({
+      kind: "commit",
+      sha: commit.sha,
+      subject: commit.commit.message.split("\n")[0] || "",
+      author: normalizeUser(commit.author),
+      date: commit.commit.committer?.date || commit.commit.author?.date || "",
+      isMerge: commit.parents.length > 1,
+    });
+  }
+  for (const review of reviews) {
+    if (review.state === "PENDING" || !review.commit_id || !review.submitted_at) {
+      continue;
+    }
+    entries.push({
+      kind: "review",
+      id: review.id,
+      sha: review.commit_id,
+      reviewer: normalizeUser(review.user),
+      state: review.state,
+      date: review.submitted_at,
+    });
+  }
+  return entries.sort((left, right) => right.date.localeCompare(left.date));
 }

@@ -41,6 +41,7 @@ import {
 } from '@/lib/fileGroups';
 import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
 import { type DiffSearchMatch, searchDiffItems } from '@/lib/searchDiffHunks';
+import { readSinceSha, writeSinceSha } from '@/lib/sinceParam';
 import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import {
   annotationSideToGitHubSide,
@@ -49,12 +50,14 @@ import {
   getComments,
   getMe,
   getPullRequest,
+  getPullTimeline,
   githubOAuthSignInPath,
   isAuthRequiredError,
   parseReviewCommentKey,
   parseGitHubPullRef,
   postReviewComment,
   type PullRequestInfo,
+  type PullTimelineEntry,
   RedirectingToGitHubSignInError,
   reviewCommentKey,
   type ReviewComment,
@@ -161,6 +164,93 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<CodeViewHandle<CommentMetadata> | null>(null);
+  const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
+  // PR metadata (title/body/head sha) and the commit+review timeline behind
+  // the "diff since…" picker. `pullInfoSettled` distinguishes "still loading"
+  // from "unavailable" so a `?since=` view can wait for the head sha without
+  // hanging forever when the PR can't be read.
+  const [pullInfo, setPullInfo] = useState<PullRequestInfo | null>(null);
+  const [pullInfoSettled, setPullInfoSettled] = useState(false);
+  const [pullTimeline, setPullTimeline] = useState<PullTimelineEntry[]>([]);
+  useEffect(() => {
+    setPullInfo(null);
+    setPullInfoSettled(pullRef == null);
+    setPullTimeline([]);
+    if (pullRef == null) {
+      return;
+    }
+
+    const currentPullRef = pullRef;
+    let canceled = false;
+    async function loadPullInfo() {
+      try {
+        const response = await getPullRequest(currentPullRef);
+        if (!canceled) {
+          setPullInfo(response.pull);
+        }
+      } catch (error) {
+        console.warn('Failed to load GitHub pull request info', error);
+      } finally {
+        if (!canceled) {
+          setPullInfoSettled(true);
+        }
+      }
+    }
+    async function loadPullTimeline() {
+      try {
+        const response = await getPullTimeline(currentPullRef);
+        if (!canceled) {
+          setPullTimeline(response.entries);
+        }
+      } catch (error) {
+        console.warn('Failed to load GitHub pull request timeline', error);
+      }
+    }
+
+    void loadPullInfo();
+    void loadPullTimeline();
+    return () => {
+      canceled = true;
+    };
+  }, [pullRef]);
+
+  // "Diff since commit": the selected sha lives in `?since=` and swaps the
+  // fetched patch to GitHub's compare/<since>...<head> diff while the route
+  // (and everything keyed on it: comments, groups, description) stays on the PR.
+  // `undefined` = the URL hasn't been read yet (first render, before the
+  // effect below). The loader idles on it so a `?since=` reload fetches only
+  // the compare diff, never a throwaway full diff first.
+  const [sinceSha, setSinceSha] = useState<string | null | undefined>(
+    undefined
+  );
+  useEffect(() => {
+    setSinceSha(readSinceSha(window.location.search));
+  }, [path]);
+  const handleSinceChange = useCallback((sha: string | null) => {
+    setSinceSha(sha);
+    writeSinceSha(sha);
+  }, []);
+  useEffect(() => {
+    if (sinceSha != null && pullInfoSettled && pullInfo == null) {
+      toast.error(
+        'Could not load the pull request head, showing the full diff instead.'
+      );
+      handleSinceChange(null);
+    }
+  }, [handleSinceChange, pullInfo, pullInfoSettled, sinceSha]);
+  const patchPath = useMemo(() => {
+    if (sinceSha === undefined) {
+      return null;
+    }
+    if (sinceSha === null || pullRef == null) {
+      return path;
+    }
+    if (pullInfo == null) {
+      return null;
+    }
+    return `/${pullRef.owner}/${pullRef.repo}/compare/${sinceSha}...${pullInfo.headSha}`;
+  }, [path, pullInfo, pullRef, sinceSha]);
+
   const handlePatchLoadStart = useCallback(() => {
     setFileTreeOverlayOpen(false);
   }, []);
@@ -182,38 +272,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     collapseMode,
     domain,
     onLoadStart: handlePatchLoadStart,
-    path,
+    patchPath,
     viewerRef,
   });
-  const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
-  const [pullInfo, setPullInfo] = useState<PullRequestInfo | null>(null);
-  useEffect(() => {
-    if (pullRef == null) {
-      setPullInfo(null);
-      return;
-    }
-
-    const currentPullRef = pullRef;
-    let canceled = false;
-    async function loadPullInfo() {
-      try {
-        const response = await getPullRequest(currentPullRef);
-        if (!canceled) {
-          setPullInfo(response.pull);
-        }
-      } catch (error) {
-        console.warn('Failed to load GitHub pull request info', error);
-        if (!canceled) {
-          setPullInfo(null);
-        }
-      }
-    }
-
-    void loadPullInfo();
-    return () => {
-      canceled = true;
-    };
-  }, [pullRef]);
   // The raw YAML groups config for this repo. Kept in localStorage (loaded
   // after mount — it's a browser-only store) so it survives reloads and
   // applies to every PR in the same repo.
@@ -483,6 +544,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       applyGitHubReviewComments({
         commentFileByItemId,
         comments: githubComments,
+        sides: sinceSha == null ? ['LEFT', 'RIGHT'] : ['RIGHT'],
         viewer,
       })
     );
@@ -491,6 +553,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     githubComments,
     pullRef,
     setCommentSections,
+    sinceSha,
     viewerKey,
     viewerReadyVersion,
   ]);
@@ -566,6 +629,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       }
 
       const side = annotationSideToGitHubSide(input.side, input.lineType);
+      if (side === 'LEFT' && sinceSha != null) {
+        // The LEFT side of a compare/<since>...<head> diff is the since
+        // commit's tree, not the PR base, so GitHub would anchor this comment
+        // to a different line than the one clicked.
+        throw new Error('Switch to the full diff to comment on removed lines.');
+      }
       let response: { comment: ReviewComment };
       try {
         response = await postReviewComment({
@@ -615,7 +684,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         message: response.comment.body,
       };
     },
-    [commentFileByItemId, path, pullRef]
+    [commentFileByItemId, path, pullRef, sinceSha]
   );
 
   const handleDeleteGitHubSavedComment = useCallback(
@@ -778,7 +847,14 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             onSelectItem={handleSelectTreeItem}
           />
           <div className="flex min-h-0 min-w-0 flex-col [grid-area:viewer]">
-            {pullInfo != null && <DiffsHubPullRequestPanel pull={pullInfo} />}
+            {pullInfo != null && (
+              <DiffsHubPullRequestPanel
+                pull={pullInfo}
+                sinceSha={sinceSha || null}
+                timeline={pullTimeline}
+                onSinceChange={handleSinceChange}
+              />
+            )}
             {groupedData == null ? (
               <DiffsHubViewer
                 key={viewerKey}

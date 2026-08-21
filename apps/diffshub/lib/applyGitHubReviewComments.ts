@@ -21,12 +21,17 @@ import type {
 interface ApplyGitHubReviewCommentsInput {
   commentFileByItemId: DiffsHubCommentFileByItemId;
   comments: readonly ReviewComment[];
+  // Which diff sides to place comments on. "Diff since commit" views pass
+  // ['RIGHT'] only: their LEFT side is the since-commit's tree, not the PR
+  // base, so LEFT line numbers would land on the wrong lines.
+  sides: readonly ('LEFT' | 'RIGHT')[];
   viewer: CodeViewHandle<CommentMetadata>;
 }
 
 export function applyGitHubReviewComments({
   commentFileByItemId,
   comments,
+  sides,
   viewer,
 }: ApplyGitHubReviewCommentsInput): DiffsHubSavedCommentItem[] {
   const pathToItemId = new Map<string, string>();
@@ -43,6 +48,9 @@ export function applyGitHubReviewComments({
   const sectionsByItemId = new Map<string, DiffsHubSavedCommentItem>();
 
   for (const comment of comments) {
+    if (!sides.includes(comment.side)) {
+      continue;
+    }
     const itemId = pathToItemId.get(comment.path);
     if (itemId == null) {
       continue;

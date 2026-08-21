@@ -57,7 +57,12 @@ interface UsePatchLoaderOptions {
   collapseMode: 'expanded' | 'collapsed';
   domain?: string;
   onLoadStart(): void;
-  path: string;
+  // The GitHub-relative path whose patch to fetch. Usually the route path, but
+  // "diff since commit" swaps in a compare/ path while the route stays on the
+  // PR. `null` means "not yet known" (e.g. waiting on the PR head sha): the
+  // loader resets to the fetching state and waits rather than loading the
+  // wrong diff.
+  patchPath: string | null;
   viewerRef: RefObject<CodeViewHandle<CommentMetadata> | null>;
 }
 
@@ -81,7 +86,7 @@ export function usePatchLoader({
   collapseMode,
   domain,
   onLoadStart,
-  path,
+  patchPath,
   viewerRef,
 }: UsePatchLoaderOptions): UsePatchLoaderResult {
   const [initialItems, setInitialItems] = useState<
@@ -212,6 +217,18 @@ export function usePatchLoader({
   );
 
   useEffect(() => {
+    if (patchPath == null) {
+      requestIdRef.current++;
+      setInitialItems([]);
+      setTreeSource(null);
+      setDiffStats(null);
+      setCommentFileByItemId(null);
+      setCommentSections([]);
+      setErrorMessage(null);
+      setLoadState('fetching');
+      return;
+    }
+    const path = patchPath;
     const patchRequestKey =
       domain == null || domain === '' ? path : `${domain}${path}`;
     const patchSearchParams = new URLSearchParams({ path });
@@ -495,7 +512,7 @@ export function usePatchLoader({
     domain,
     loadAttempt,
     onLoadStart,
-    path,
+    patchPath,
     tryApplyLineHashTarget,
     viewerRef,
   ]);

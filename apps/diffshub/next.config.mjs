@@ -67,6 +67,10 @@ const nextConfig = {
               destination: 'http://127.0.0.1:8787/api/pull',
             },
             {
+              source: '/api/pull/:path*',
+              destination: 'http://127.0.0.1:8787/api/pull/:path*',
+            },
+            {
               source: '/api/comments',
               destination: 'http://127.0.0.1:8787/api/comments',
             },

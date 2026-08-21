@@ -8,7 +8,10 @@ import { githubErrorMessage, parseGithubResponseBody } from "./github-api-error"
 import { createCommentsRouter } from "./comments-router";
 import {
   normalizePullRequestInfo,
+  normalizePullTimeline,
   normalizeUser,
+  type GitHubPullCommit,
+  type GitHubPullReview,
   type GitHubUser,
 } from "./github-review-comments";
 import { errorStatus, HttpError } from "./http-error";
@@ -274,6 +277,30 @@ app.get(
     }
 
     res.json({ pull: normalizePullRequestInfo(pull.data) });
+  }),
+);
+
+app.get(
+  "/api/pull/timeline",
+  asyncHandler(async (req, res) => {
+    const ref = pullRefFromQuery(req);
+    const token = req.session.accessToken;
+    try {
+      const [commits, reviews] = await Promise.all([
+        githubPages<GitHubPullCommit>(`${pullApiPath(ref)}/commits`, token),
+        githubPages<GitHubPullReview>(`${pullApiPath(ref)}/reviews`, token),
+      ]);
+      res.json({ entries: normalizePullTimeline(commits, reviews) });
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 403 && !token) {
+        res.json({
+          entries: [],
+          warning: "GitHub API request failed. Sign in with GitHub to load the pull request commits and reviews.",
+        });
+        return;
+      }
+      throw error;
+    }
   }),
 );
 

@@ -10,7 +10,16 @@ import * as Redacted from 'effect/Redacted';
 
 const compatibilityDate = '2026-06-17';
 const appBaseUrl = process.env.APP_BASE_URL || '';
-const zoneName = process.env.CLOUDFLARE_ZONE_NAME || '';
+// Required, not optional: without it alchemy plans to *delete* the adopted
+// Zone resource (revhub.sh DNS) rather than skip it. The prod values live in
+// .env.revhub-prod.ignoreme, which `dotenv/config` does not load by default:
+//   DOTENV_CONFIG_PATH=.env.revhub-prod.ignoreme pnpm run deploy
+const zoneName = process.env.CLOUDFLARE_ZONE_NAME;
+if (!zoneName) {
+  throw new Error(
+    'CLOUDFLARE_ZONE_NAME is not set. Refusing to deploy: an empty zone name would plan a Zone delete. Run with DOTENV_CONFIG_PATH=.env.revhub-prod.ignoreme.'
+  );
+}
 const workerDomain = process.env.CLOUDFLARE_WORKER_DOMAIN || '';
 const githubScope = process.env.GITHUB_OAUTH_SCOPE || 'read:user public_repo';
 const githubClientId = process.env.GITHUB_CLIENT_ID || '';
@@ -42,9 +51,9 @@ export default Alchemy.Stack(
     state: State.localState(),
   },
   Effect.gen(function* () {
-    const zone = zoneName
-      ? yield* Cloudflare.Zone('Zone', { name: zoneName }).pipe(adopt(true))
-      : undefined;
+    const zone = yield* Cloudflare.Zone('Zone', { name: zoneName }).pipe(
+      adopt(true)
+    );
 
     const build = yield* Build.Command('OpenNextBuild', {
       command:
@@ -90,7 +99,7 @@ export default Alchemy.Stack(
     return {
       url: worker.url,
       workerName: worker.workerName,
-      zoneId: zone?.zoneId,
+      zoneId: zone.zoneId,
     };
   })
 );

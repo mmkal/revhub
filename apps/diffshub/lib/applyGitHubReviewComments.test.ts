@@ -29,6 +29,7 @@ test('removes stale GitHub annotations when the latest GitHub comment list is em
       ['file-1', { fileOrder: 0, path: 'readme.md' }],
     ]),
     comments: [],
+    sides: ['LEFT', 'RIGHT'],
     viewer,
   });
 
@@ -77,6 +78,7 @@ test('replaces the GitHub annotation set while preserving local annotations', ()
         },
       },
     ],
+    sides: ['LEFT', 'RIGHT'],
     viewer,
   });
 
