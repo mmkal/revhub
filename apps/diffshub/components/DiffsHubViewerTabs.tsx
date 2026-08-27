@@ -25,6 +25,10 @@ import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 export interface ViewerTab {
   id: string;
   label: string;
+  // Group tabs only: shown as "+N −N" in the tab (replaced by the match-count
+  // badge while a search is active).
+  addedLines?: number;
+  deletedLines?: number;
 }
 
 interface DiffsHubViewerTabsProps {
@@ -122,7 +126,7 @@ export function DiffsHubViewerTabs({
                 onClick={() => onSelectTab(tab.id)}
               >
                 <span className="max-w-40 truncate">{tab.label}</span>
-                {matchCount != null && (
+                {matchCount != null ? (
                   <span
                     className={cn(
                       'rounded-full px-1.5 text-[11px] tabular-nums',
@@ -133,6 +137,18 @@ export function DiffsHubViewerTabs({
                   >
                     {matchCount}
                   </span>
+                ) : (
+                  tab.addedLines != null &&
+                  tab.deletedLines != null && (
+                    <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                      <span className="text-[light-dark(#16a994,#00cab1)]">
+                        +{tab.addedLines}
+                      </span>
+                      <span className="text-[light-dark(#ff2e3f,#ff6762)]">
+                        −{tab.deletedLines}
+                      </span>
+                    </span>
+                  )
                 )}
               </button>
             );

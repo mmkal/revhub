@@ -21,7 +21,7 @@ import {
 import { FileGroupsDialog } from './FileGroupsDialog';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
-import { DiffsHubViewerTabs } from './DiffsHubViewerTabs';
+import { DiffsHubViewerTabs, type ViewerTab } from './DiffsHubViewerTabs';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
 import { DiffsHubViewer } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
@@ -379,13 +379,18 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   // ungrouped -> grouped) when the same id still exists, and otherwise falls
   // back to the first diff tab — so the description never starts open.
   const viewerTabs = useMemo(() => {
-    const tabs: { id: string; label: string }[] = [];
+    const tabs: ViewerTab[] = [];
     if (pullInfo != null) {
       tabs.push({ id: 'pr', label: 'PR' });
     }
     if (groupedData != null) {
       for (const group of groupedData.groups) {
-        tabs.push({ id: `group:${group.name}`, label: group.name });
+        tabs.push({
+          id: `group:${group.name}`,
+          label: group.name,
+          addedLines: group.addedLines,
+          deletedLines: group.deletedLines,
+        });
       }
     } else if (pullInfo != null) {
       tabs.push({ id: 'diff', label: 'Files' });

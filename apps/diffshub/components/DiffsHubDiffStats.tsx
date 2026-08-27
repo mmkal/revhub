@@ -29,13 +29,13 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
   // Subtracts heuristically-detected comment-only changed lines from the
   // Additions/Deletions counts, for a rough sense of how much actual code
   // complexity a diff adds. Presentation-only: nothing outside this panel
-  // changes. The preference persists across diffs. Reading localStorage in the
-  // initializer is safe: this panel never renders on the server (it only shows
-  // once patch stats exist).
+  // changes. The preference persists across diffs and defaults to on until the
+  // user turns it off. Reading localStorage in the initializer is safe: this
+  // panel never renders on the server (it only shows once patch stats exist).
   const [excludeComments, setExcludeComments] = useState(
     () =>
-      typeof window !== 'undefined' &&
-      window.localStorage.getItem(EXCLUDE_COMMENTS_STORAGE_KEY) === 'true'
+      typeof window === 'undefined' ||
+      window.localStorage.getItem(EXCLUDE_COMMENTS_STORAGE_KEY) !== 'false'
   );
   const handleExcludeCommentsChange = (checked: boolean) => {
     setExcludeComments(checked);
