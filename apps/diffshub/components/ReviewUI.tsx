@@ -21,7 +21,7 @@ import {
 import { FileGroupsDialog } from './FileGroupsDialog';
 import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
-import { DiffsHubPullRequestPanel } from './DiffsHubPullRequestPanel';
+import { DiffsHubViewerTabs } from './DiffsHubViewerTabs';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
 import { DiffsHubViewer } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
@@ -373,6 +373,57 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     [groupedData]
   );
 
+  // The tab row above the diffs: a "PR" tab holding the description plus one
+  // tab per file group ("Files" when ungrouped, so the PR tab has something to
+  // flip back to). The user's pick survives tab-list changes (e.g. streaming
+  // ungrouped -> grouped) when the same id still exists, and otherwise falls
+  // back to the first diff tab — so the description never starts open.
+  const viewerTabs = useMemo(() => {
+    const tabs: { id: string; label: string }[] = [];
+    if (pullInfo != null) {
+      tabs.push({ id: 'pr', label: 'PR' });
+    }
+    if (groupedData != null) {
+      for (const group of groupedData.groups) {
+        tabs.push({ id: `group:${group.name}`, label: group.name });
+      }
+    } else if (pullInfo != null) {
+      tabs.push({ id: 'diff', label: 'Files' });
+    }
+    return tabs;
+  }, [groupedData, pullInfo]);
+  const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
+  const defaultTabId =
+    viewerTabs.find((tab) => tab.id !== 'pr')?.id || viewerTabs[0]?.id || null;
+  const activeTabId = viewerTabs.some((tab) => tab.id === selectedTabId)
+    ? selectedTabId
+    : defaultTabId;
+  const activeGroupName =
+    activeTabId != null && activeTabId.startsWith('group:')
+      ? activeTabId.slice('group:'.length)
+      : null;
+  const prTabActive = activeTabId === 'pr';
+  const handleActivateGroup = useCallback((name: string) => {
+    setSelectedTabId(`group:${name}`);
+  }, []);
+  // Runs a viewer scroll, first switching off the PR tab (which hides every
+  // viewer) when needed — a hidden scroll container can't scroll, so the tab
+  // switch gets a couple of frames to relayout first. In grouped mode the
+  // dispatcher then re-routes to the owning group's tab itself.
+  const scrollWithDiffVisible = useCallback(
+    (scroll: () => void) => {
+      if (!prTabActive) {
+        scroll();
+        return;
+      }
+      setSelectedTabId(defaultTabId);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(scroll);
+      });
+    },
+    [defaultTabId, prTabActive]
+  );
+
   // Browser-style find over hunk lines. Native Cmd+F only sees rendered
   // (virtualized) rows, so matching runs over the data and navigation goes
   // through the viewer handle (which in grouped mode also opens the section).
@@ -410,17 +461,36 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     }
     return counts;
   }, [groupedData, searchMatches, searchQuery]);
-
-  const jumpToSearchMatch = useCallback((match: DiffSearchMatch) => {
-    const viewer = viewerRef.current;
-    if (viewer == null) {
-      return;
+  const searchMatchCountsByTabId = useMemo(() => {
+    if (searchMatchCountsByGroup == null) {
+      return undefined;
     }
-    applyDiffsHubLineHashTarget(viewer, {
-      itemId: match.itemId,
-      range: { start: match.lineNumber, end: match.lineNumber, side: match.side },
-    });
-  }, []);
+    return new Map(
+      [...searchMatchCountsByGroup].map(
+        ([name, count]) => [`group:${name}`, count] as const
+      )
+    );
+  }, [searchMatchCountsByGroup]);
+
+  const jumpToSearchMatch = useCallback(
+    (match: DiffSearchMatch) => {
+      scrollWithDiffVisible(() => {
+        const viewer = viewerRef.current;
+        if (viewer == null) {
+          return;
+        }
+        applyDiffsHubLineHashTarget(viewer, {
+          itemId: match.itemId,
+          range: {
+            start: match.lineNumber,
+            end: match.lineNumber,
+            side: match.side,
+          },
+        });
+      });
+    },
+    [scrollWithDiffVisible]
+  );
 
   // The first jump for a new query lands on the first match at or after the
   // file currently at the top of the viewport (the first open section's
@@ -729,25 +799,31 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
-  const handleSelectTreeItem = useCallback((itemId: string) => {
-    setFileTreeOverlayOpen(false);
-    const viewer = viewerRef.current;
-    if (viewer == null) {
-      return;
-    }
-    const item = viewer.getItem(itemId);
-    if (item != null && item.collapsed === true) {
-      item.collapsed = false;
-      item.version = typeof item.version === 'number' ? item.version + 1 : 1;
-      viewer.updateItem(item);
-    }
-    viewer.scrollTo({
-      type: 'item',
-      id: itemId,
-      align: 'start',
-      behavior: 'smooth',
-    });
-  }, []);
+  const handleSelectTreeItem = useCallback(
+    (itemId: string) => {
+      setFileTreeOverlayOpen(false);
+      scrollWithDiffVisible(() => {
+        const viewer = viewerRef.current;
+        if (viewer == null) {
+          return;
+        }
+        const item = viewer.getItem(itemId);
+        if (item != null && item.collapsed === true) {
+          item.collapsed = false;
+          item.version =
+            typeof item.version === 'number' ? item.version + 1 : 1;
+          viewer.updateItem(item);
+        }
+        viewer.scrollTo({
+          type: 'item',
+          id: itemId,
+          align: 'start',
+          behavior: 'smooth',
+        });
+      });
+    },
+    [scrollWithDiffVisible]
+  );
   const handleToggleCollapseMode = useCallback(() => {
     const next = collapseMode === 'expanded' ? 'collapsed' : 'expanded';
     setCollapseMode(next);
@@ -778,20 +854,22 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const handleSelectComment = useCallback(
     (comment: DiffsHubSavedCommentEntry) => {
       setFileTreeOverlayOpen(false);
-      viewerRef.current?.setSelectedLines({
-        id: comment.itemId,
-        range: comment.range,
-      });
-      viewerRef.current?.scrollTo({
-        type: 'line',
-        id: comment.itemId,
-        lineNumber: comment.range.end,
-        side: comment.range.endSide ?? comment.range.side,
-        align: 'center',
-        behavior: 'smooth-auto',
+      scrollWithDiffVisible(() => {
+        viewerRef.current?.setSelectedLines({
+          id: comment.itemId,
+          range: comment.range,
+        });
+        viewerRef.current?.scrollTo({
+          type: 'line',
+          id: comment.itemId,
+          lineNumber: comment.range.end,
+          side: comment.range.endSide ?? comment.range.side,
+          align: 'center',
+          behavior: 'smooth-auto',
+        });
       });
     },
-    []
+    [scrollWithDiffVisible]
   );
   // Withhold the viewer until the persisted themes have been read from
   // localStorage. Otherwise on client-side navigation back into a diff the
@@ -856,18 +934,22 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             onSelectItem={handleSelectTreeItem}
           />
           <div className="flex min-h-0 min-w-0 flex-col [grid-area:viewer]">
-            {pullInfo != null && (
-              <DiffsHubPullRequestPanel
+            {viewerTabs.length > 0 && activeTabId != null && (
+              <DiffsHubViewerTabs
+                activeTabId={activeTabId}
                 pull={pullInfo}
+                searchMatchCountsByTabId={searchMatchCountsByTabId}
                 sinceSha={sinceSha || null}
+                tabs={viewerTabs}
                 timeline={pullTimeline}
+                onSelectTab={setSelectedTabId}
                 onSinceChange={handleSinceChange}
               />
             )}
             {groupedData == null ? (
               <DiffsHubViewer
                 key={viewerKey}
-                className="min-h-0 flex-1"
+                className={prTabActive ? 'hidden' : 'min-h-0 flex-1'}
               diffStyle={diffStyle}
               overflow={overflow}
               showBackgrounds={showBackgrounds}
@@ -892,7 +974,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           ) : (
             <DiffsHubGroupedViewer
               key={`${viewerKey}:${fileGroupsText}`}
-              className="min-h-0 flex-1"
+              className={prTabActive ? 'hidden' : 'min-h-0 flex-1'}
+              activeGroupName={activeGroupName}
+              onActivateGroup={handleActivateGroup}
               diffStyle={diffStyle}
               overflow={overflow}
               showBackgrounds={showBackgrounds}
@@ -902,7 +986,6 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               themeType={colorMode}
               viewerRef={viewerRef}
               groups={groupedData.groups}
-              searchMatchCountsByGroup={searchMatchCountsByGroup}
               currentUser={currentUser}
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}

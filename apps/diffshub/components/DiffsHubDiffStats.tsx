@@ -29,8 +29,18 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
   // Subtracts heuristically-detected comment-only changed lines from the
   // Additions/Deletions counts, for a rough sense of how much actual code
   // complexity a diff adds. Presentation-only: nothing outside this panel
-  // changes.
-  const [excludeComments, setExcludeComments] = useState(false);
+  // changes. The preference persists across diffs. Reading localStorage in the
+  // initializer is safe: this panel never renders on the server (it only shows
+  // once patch stats exist).
+  const [excludeComments, setExcludeComments] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(EXCLUDE_COMMENTS_STORAGE_KEY) === 'true'
+  );
+  const handleExcludeCommentsChange = (checked: boolean) => {
+    setExcludeComments(checked);
+    window.localStorage.setItem(EXCLUDE_COMMENTS_STORAGE_KEY, String(checked));
+  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F2') {
@@ -93,7 +103,10 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
             valueClassName="text-foreground font-semibold"
           />
           {groupStats != null && groupStats.length > 0 && (
-            <div className="mt-1">
+            <div className="border-border/75 border-t pt-1 pb-1.5">
+              <div className="text-muted-foreground/60 py-0.5 text-[10px] font-medium tracking-wider uppercase">
+                Groups
+              </div>
               {groupStats.map((group) => (
                 <GroupStatRow
                   key={group.name}
@@ -107,7 +120,7 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
             <span className="text-muted-foreground">Exclude comments</span>
             <Switch
               checked={excludeComments}
-              onCheckedChange={setExcludeComments}
+              onCheckedChange={handleExcludeCommentsChange}
             />
           </label>
         </div>
@@ -115,6 +128,8 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
     </>
   );
 });
+
+const EXCLUDE_COMMENTS_STORAGE_KEY = 'diffshub:exclude-comment-stats';
 
 const GROUP_STAT_NUMBER_FORMATTER = new Intl.NumberFormat('en-US');
 
@@ -132,8 +147,10 @@ function GroupStatRow({
     ? group.deletedLines - group.commentDeletedLines
     : group.deletedLines;
   return (
-    <div className="border-border/75 flex items-center justify-between gap-2 border-t py-1 pr-4 text-[12px] md:pr-0">
-      <div className="text-muted-foreground min-w-0 truncate">{group.name}</div>
+    <div className="flex items-center justify-between gap-2 py-0.5 pr-4 text-[12px] md:pr-0">
+      <div className="text-muted-foreground min-w-0 truncate pl-2">
+        {group.name}
+      </div>
       <span
         className="flex shrink-0 items-center gap-1.5 text-right tabular-nums"
         style={{ fontFamily: 'var(--font-berkeley-mono)' }}

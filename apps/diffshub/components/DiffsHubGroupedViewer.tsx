@@ -6,23 +6,13 @@ import type {
   ThemeTypes,
 } from '@pierre/diffs';
 import { type CodeViewHandle, useStableCallback } from '@pierre/diffs/react';
-import { IconChevronSm } from '@pierre/icons';
-import {
-  memo,
-  type RefObject,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, type RefObject, useEffect, useMemo, useRef } from 'react';
 
 import { DiffsHubViewer } from './DiffsHubViewer';
-import { useChromeThemeProps } from './useChromeThemeProps';
 import { cn } from '@/lib/cn';
 import type { SessionUser } from '@/lib/githubReviewComments';
 import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import type { DiffsHubFileGroup } from '@/lib/groupDiffsHubData';
-import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
 import type {
   CommentMetadata,
   DiffsHubDeletedCommentEvent,
@@ -34,7 +24,7 @@ import type {
 type GroupHandle = CodeViewHandle<CommentMetadata>;
 
 // The dispatcher handle, extended with the one query that needs to see across
-// sections: the item at the top of the first open section's viewport.
+// sections: the item at the top of the active group's viewport.
 export interface GroupedCodeViewHandle extends GroupHandle {
   getTopVisibleItemId(): string | undefined;
 }
@@ -46,12 +36,18 @@ export function isGroupedCodeViewHandle(
 }
 
 interface DiffsHubGroupedViewerProps {
+  // Which group's viewer is showing (driven by the tab row); null when a
+  // non-group tab (the PR description) is selected and every group is hidden.
+  activeGroupName: string | null;
   className?: string;
   currentUser: SessionUser | null;
   diffIndicators: DiffIndicators;
   diffStyle: 'split' | 'unified';
   groups: DiffsHubFileGroup[];
   lineNumbers: boolean;
+  // Called when an id-addressed interaction (tree click, search jump, line
+  // hash) targets an item inside a group that isn't showing.
+  onActivateGroup(name: string): void;
   onCommentDeleted(comment: DiffsHubDeletedCommentEvent): void;
   onCommentSaved(comment: DiffsHubSavedCommentEvent): void;
   onDeleteSavedComment?(comment: DiffsHubDeletedCommentEvent): Promise<void>;
@@ -62,26 +58,26 @@ interface DiffsHubGroupedViewerProps {
   onViewerReady(): void;
   overflow: 'wrap' | 'scroll';
   scrollRef: RefObject<HTMLDivElement | null>;
-  // Present only while a search query is active; shows per-group hit counts.
-  searchMatchCountsByGroup?: ReadonlyMap<string, number>;
   showBackgrounds: boolean;
   themeType: ThemeTypes;
   viewerRef: RefObject<GroupHandle | null>;
 }
 
-// Renders one collapsible section per file group, each with its own
-// DiffsHubViewer holding just that group's items. Open sections share the
-// available height. A dispatcher CodeViewHandle is installed into the parent's
-// viewerRef so all existing id-addressed viewer interactions (GitHub comment
-// application, collapse-all, line-hash targets, tree-click scrolling) route
-// transparently to whichever group's viewer owns the item.
+// Renders one DiffsHubViewer per file group, all mounted but only the active
+// tab's group visible. A dispatcher CodeViewHandle is installed into the
+// parent's viewerRef so all existing id-addressed viewer interactions (GitHub
+// comment application, collapse-all, line-hash targets, tree-click scrolling)
+// route transparently to whichever group's viewer owns the item, switching
+// tabs when the owner is hidden.
 export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
+  activeGroupName,
   className,
   currentUser,
   diffIndicators,
   diffStyle,
   groups,
   lineNumbers,
+  onActivateGroup,
   onCommentDeleted,
   onCommentSaved,
   onDeleteSavedComment,
@@ -90,16 +86,12 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
   onViewerReady,
   overflow,
   scrollRef,
-  searchMatchCountsByGroup,
   showBackgrounds,
   themeType,
   viewerRef,
 }: DiffsHubGroupedViewerProps) {
-  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
-  const closedGroupsRef = useRef(closedGroups);
-  closedGroupsRef.current = closedGroups;
+  const activeGroupNameRef = useRef(activeGroupName);
+  activeGroupNameRef.current = activeGroupName;
   // One long-lived map of group name -> mounted viewer handle. The per-group
   // ref objects below write into it and the dispatcher reads from it.
   const groupHandlesRef = useRef(new Map<string, GroupHandle | null>());
@@ -132,17 +124,13 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
     );
   }, [groups, scrollRef]);
 
-  // Returns true when the group was already open; otherwise opens it so a
-  // scroll target inside it can become visible.
+  // Returns true when the group was already showing; otherwise selects its
+  // tab so a scroll target inside it can become visible.
   const openGroup = useStableCallback((name: string): boolean => {
-    if (!closedGroupsRef.current.has(name)) {
+    if (activeGroupNameRef.current === name) {
       return true;
     }
-    setClosedGroups((prev) => {
-      const next = new Set(prev);
-      next.delete(name);
-      return next;
-    });
+    onActivateGroup(name);
     return false;
   });
 
@@ -194,7 +182,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
         if (openGroup(name)) {
           handle.scrollTo(target);
         } else {
-          // The section was collapsed; give it a couple of frames to expand
+          // The section was hidden; give it a couple of frames to show
           // and relayout before scrolling within it.
           window.requestAnimationFrame(() => {
             window.requestAnimationFrame(() => handle.scrollTo(target));
@@ -228,16 +216,9 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
         return lastRouted?.getInstance();
       },
       getTopVisibleItemId() {
-        for (const [name, handle] of handles) {
-          if (handle == null || closedGroupsRef.current.has(name)) {
-            continue;
-          }
-          const itemId = getTopVisibleItemId(handle);
-          if (itemId != null) {
-            return itemId;
-          }
-        }
-        return undefined;
+        const name = activeGroupNameRef.current;
+        const handle = name == null ? null : handles.get(name);
+        return handle == null ? undefined : getTopVisibleItemId(handle);
       },
     };
   }, [openGroup]);
@@ -251,106 +232,43 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
     };
   }, [dispatcher, viewerRef]);
 
-  // Match the header/sidebar chrome so the section bars sit on the same
-  // themed surface instead of the global palette.
-  const { style: chromeStyle } = useChromeThemeProps(diffshubChromeMapping);
-  const barStyle = Object.keys(chromeStyle).length > 0 ? chromeStyle : undefined;
-
   return (
     <div
+      // className last so the parent's `hidden` (PR tab showing) can override
+      // the display mode.
       className={cn(
-        className,
-        'flex h-full min-h-0 min-w-0 flex-col overflow-hidden'
+        'flex h-full min-h-0 min-w-0 flex-col overflow-hidden',
+        className
       )}
     >
-      {groups.map((group) => {
-        const open = !closedGroups.has(group.name);
-        return (
-          <section
-            key={group.name}
-            className={cn('flex min-h-0 min-w-0 flex-col', open && 'flex-1')}
-          >
-            <button
-              type="button"
-              aria-expanded={open}
-              className={cn(
-                'flex w-full shrink-0 cursor-pointer items-center gap-2 border-b border-[var(--color-border-opaque)] px-4 py-2 text-left text-sm',
-                barStyle == null && 'bg-[var(--diffshub-sidebar-bg)]'
-              )}
-              style={barStyle}
-              onClick={() =>
-                setClosedGroups((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(group.name)) {
-                    next.delete(group.name);
-                  } else {
-                    next.add(group.name);
-                  }
-                  return next;
-                })
-              }
-            >
-              <IconChevronSm
-                aria-hidden="true"
-                className={cn(
-                  'size-4 transition-transform',
-                  !open && '-rotate-90'
-                )}
-              />
-              <span className="font-medium">{group.name}</span>
-              <span className="text-xs opacity-60">
-                {group.items.length}{' '}
-                {group.items.length === 1 ? 'file' : 'files'}
-              </span>
-              {searchMatchCountsByGroup != null && (
-                <span
-                  className={cn(
-                    'rounded-full px-1.5 text-[11px] tabular-nums',
-                    (searchMatchCountsByGroup.get(group.name) || 0) > 0
-                      ? 'bg-[color-mix(in_srgb,currentColor_15%,transparent)]'
-                      : 'opacity-40'
-                  )}
-                >
-                  {searchMatchCountsByGroup.get(group.name) || 0}{' '}
-                  {searchMatchCountsByGroup.get(group.name) === 1
-                    ? 'match'
-                    : 'matches'}
-                </span>
-              )}
-              <span className="ml-auto flex items-center gap-2 font-mono text-xs">
-                <span className="text-[light-dark(#16a994,#00cab1)]">
-                  +{group.addedLines}
-                </span>
-                <span className="text-[light-dark(#ff2e3f,#ff6762)]">
-                  −{group.deletedLines}
-                </span>
-              </span>
-            </button>
-            <div className={cn('min-h-0 min-w-0 flex-1', !open && 'hidden')}>
-              <DiffsHubViewer
-                currentUser={currentUser}
-                diffIndicators={diffIndicators}
-                diffStyle={diffStyle}
-                initialItems={group.items}
-                lineNumbers={lineNumbers}
-                overflow={overflow}
-                scrollRef={groupScrollRefs.get(group.name) || { current: null }}
-                showBackgrounds={showBackgrounds}
-                themeType={themeType}
-                viewerRef={
-                  groupViewerRefs.get(group.name) || { current: null }
-                }
-                onCommentDeleted={onCommentDeleted}
-                onCommentSaved={onCommentSaved}
-                onDeleteSavedComment={onDeleteSavedComment}
-                onLineLinkChange={onLineLinkChange}
-                onSaveDraftComment={onSaveDraftComment}
-                onViewerReady={onViewerReady}
-              />
-            </div>
-          </section>
-        );
-      })}
+      {groups.map((group) => (
+        <div
+          key={group.name}
+          className={cn(
+            'min-h-0 min-w-0 flex-1',
+            group.name !== activeGroupName && 'hidden'
+          )}
+        >
+          <DiffsHubViewer
+            currentUser={currentUser}
+            diffIndicators={diffIndicators}
+            diffStyle={diffStyle}
+            initialItems={group.items}
+            lineNumbers={lineNumbers}
+            overflow={overflow}
+            scrollRef={groupScrollRefs.get(group.name) || { current: null }}
+            showBackgrounds={showBackgrounds}
+            themeType={themeType}
+            viewerRef={groupViewerRefs.get(group.name) || { current: null }}
+            onCommentDeleted={onCommentDeleted}
+            onCommentSaved={onCommentSaved}
+            onDeleteSavedComment={onDeleteSavedComment}
+            onLineLinkChange={onLineLinkChange}
+            onSaveDraftComment={onSaveDraftComment}
+            onViewerReady={onViewerReady}
+          />
+        </div>
+      ))}
     </div>
   );
 });
