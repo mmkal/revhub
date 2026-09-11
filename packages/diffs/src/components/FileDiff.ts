@@ -132,6 +132,19 @@ export interface FileDiffOptions<LAnnotation>
     instance: FileDiff<LAnnotation>,
     phase: PostRenderPhase
   ): unknown;
+
+  // NOTE(revhub): modification to upstream @pierre/diffs. Partial diffs
+  // (parsed from a patch, without full file contents) normally render no
+  // expand buttons because there is nothing to expand into. When this
+  // callback is provided, the collapsed-context separators render their
+  // expand buttons anyway and clicks are routed here instead of the native
+  // expansion, so the host can fetch full file contents, swap in a
+  // non-partial FileDiffMetadata and re-trigger the expansion.
+  onPartialExpandHunk?(
+    hunkIndex: number,
+    direction: ExpansionDirections,
+    expansionLineCountOverride?: number
+  ): void;
 }
 
 interface AnnotationElementCache<LAnnotation> {
@@ -704,6 +717,17 @@ export class FileDiff<LAnnotation = undefined> {
     direction: ExpansionDirections,
     expansionLineCountOverride?: number
   ): void => {
+    // NOTE(revhub): modification to upstream @pierre/diffs — see
+    // `onPartialExpandHunk` in FileDiffOptions. Native expansion is
+    // impossible for partial diffs, so hand the click to the host instead.
+    if (this.fileDiff?.isPartial === true) {
+      this.options.onPartialExpandHunk?.(
+        hunkIndex,
+        direction,
+        expansionLineCountOverride
+      );
+      return;
+    }
     this.expandHunk(hunkIndex, direction, expansionLineCountOverride);
   };
 

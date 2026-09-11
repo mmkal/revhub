@@ -33,5 +33,8 @@ export function getDiffHunksRendererOptions<LAnnotation>(
     expansionLineCount: options?.expansionLineCount,
     headerRenderMode:
       options?.renderCustomHeader != null ? 'custom' : 'default',
+    // NOTE(revhub): modification to upstream @pierre/diffs — partial diffs
+    // render expand buttons when the host handles `onPartialExpandHunk`.
+    allowPartialHunkExpansion: options?.onPartialExpandHunk != null,
   };
 }

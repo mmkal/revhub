@@ -448,6 +448,14 @@ export interface CodeViewOptions<LAnnotation>
   controlledSelection?: boolean;
   onSelectedLinesChange?(selection: CodeViewLineSelection | null): void;
   layout?: CodeViewLayout;
+  // NOTE(revhub): modification to upstream @pierre/diffs. Diff-only callback
+  // (see FileDiffOptions.onPartialExpandHunk): when provided, partial diffs
+  // render expand buttons and clicks land here with the item context so the
+  // host can fetch full file contents and upgrade the item.
+  onPartialExpandHunk?: CodeViewDiffOptionCallback<
+    LAnnotation,
+    'onPartialExpandHunk'
+  >;
 
   /** Internal dev-only check to ensure your `itemMetrics` are correct.  Its
    * automatically disabled in a production build because it will hurt
@@ -1680,6 +1688,17 @@ export class CodeView<LAnnotation = undefined> {
     for (const key of CODE_VIEW_SHARED_CALLBACK_KEYS) {
       this.defineItemSharedCallback(prototype, 'diff', key);
     }
+    // NOTE(revhub): modification to upstream @pierre/diffs. Wire the
+    // diff-only `onPartialExpandHunk` callback through the same shared
+    // wrapper machinery. The cast is safe: defineItemSharedCallback only
+    // reads/writes `this.options[key]` and the per-item callback cache at
+    // runtime; the key simply isn't part of the shared (file+diff) key list
+    // because file items have no hunks to expand.
+    this.defineItemSharedCallback(
+      prototype,
+      'diff',
+      'onPartialExpandHunk' as CodeViewSharedCallbackKeys
+    );
     for (const key of CODE_VIEW_SELECTION_CALLBACK_KEYS) {
       this.defineItemSelectionCallback(prototype, 'diff', key);
     }

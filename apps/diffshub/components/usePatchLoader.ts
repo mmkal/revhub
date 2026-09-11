@@ -72,6 +72,11 @@ interface UsePatchLoaderResult {
   commentSections: DiffsHubSavedCommentItem[];
   diffStats: DiffsHubDiffStats | null;
   errorMessage: string | null;
+  // The raw patch text one item was parsed from, kept so hunk expansion can
+  // re-parse it with full file contents. Only available for streamed git
+  // patches (the non-streaming fallback covers non-git diffs, which can't be
+  // expanded anyway).
+  getRawPatchTextForItem(itemId: string): string | undefined;
   initialItems: CodeViewItem<CommentMetadata>[];
   loadState: ViewerLoadState;
   onLineLinkChange(selection: CodeViewLineSelection | null): void;
@@ -115,6 +120,9 @@ export function usePatchLoader({
   // walk the full set when the user toggles collapse mode. The viewer handle
   // does not expose an enumeration API, so we maintain our own index.
   const loadedItemIdsRef = useRef<Set<string>>(new Set());
+  // Raw per-file patch text by item id, for hunk expansion (see
+  // getRawPatchTextForItem in the hook result).
+  const rawPatchTextByItemIdRef = useRef<Map<string, string>>(new Map());
   // Mirrors the latest collapse mode so the streaming code path (which lives
   // inside a long-lived effect/closure) can read the live value without us
   // having to re-bind it on every change.
@@ -219,6 +227,7 @@ export function usePatchLoader({
   useEffect(() => {
     if (patchPath == null) {
       requestIdRef.current++;
+      rawPatchTextByItemIdRef.current.clear();
       setInitialItems([]);
       setTreeSource(null);
       setDiffStats(null);
@@ -244,6 +253,7 @@ export function usePatchLoader({
     viewerKeyRef.current = requestId;
     appliedLineHashKeyRef.current = null;
     loadedItemIdsRef.current = new Set();
+    rawPatchTextByItemIdRef.current = new Map();
     setViewerKey(requestId);
     setInitialItems([]);
     setTreeSource(null);
@@ -450,6 +460,20 @@ export function usePatchLoader({
             if (loadedItemIdsRef.current.delete(itemIdRename.oldId)) {
               loadedItemIdsRef.current.add(itemIdRename.newId);
             }
+            const renamedRawPatchText = rawPatchTextByItemIdRef.current.get(
+              itemIdRename.oldId
+            );
+            if (renamedRawPatchText != null) {
+              rawPatchTextByItemIdRef.current.delete(itemIdRename.oldId);
+              rawPatchTextByItemIdRef.current.set(
+                itemIdRename.newId,
+                renamedRawPatchText
+              );
+            }
+          }
+          const appendedItem = accumulator.items[accumulator.items.length - 1];
+          if (appendedItem != null) {
+            rawPatchTextByItemIdRef.current.set(appendedItem.id, fileText);
           }
           pendingPublishFileCount++;
           pendingTreePublishFileCount++;
@@ -529,12 +553,17 @@ export function usePatchLoader({
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
+  const getRawPatchTextForItem = useStableCallback((itemId: string) =>
+    rawPatchTextByItemIdRef.current.get(itemId)
+  );
+
   return {
     applyCollapseModeToLoaded,
     commentFileByItemId,
     commentSections,
     diffStats,
     errorMessage,
+    getRawPatchTextForItem,
     initialItems,
     loadState,
     onLineLinkChange: handleLineLinkChange,

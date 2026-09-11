@@ -120,6 +120,11 @@ interface ProcessContext {
 
 export interface DiffHunksRendererOptions extends BaseDiffOptions {
   headerRenderMode?: FileHeaderRenderMode;
+  // NOTE(revhub): modification to upstream @pierre/diffs. Render expand
+  // buttons on collapsed-context separators even for partial diffs; the
+  // owning FileDiff routes those clicks to `onPartialExpandHunk` so the host
+  // can supply full file contents on demand.
+  allowPartialHunkExpansion?: boolean;
 }
 
 export interface DiffHunksRendererOptionsWithDefaults extends Omit<
@@ -743,6 +748,9 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
 
     this.diff = fileDiff;
     const unified = diffStyle === 'unified';
+    // NOTE(revhub): see `allowPartialHunkExpansion` in DiffHunksRendererOptions.
+    const isExpandable =
+      !fileDiff.isPartial || this.options.allowPartialHunkExpansion === true;
 
     let additionsContentAST: ElementContent[] | undefined = [];
     let deletionsContentAST: ElementContent[] | undefined = [];
@@ -880,7 +888,7 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
             hunkSpecs: hunk?.hunkSpecs,
             isFirstHunk: hunkIndex === 0,
             isLastHunk: false,
-            isExpandable: !fileDiff.isPartial,
+            isExpandable,
           });
         }
 
@@ -1177,7 +1185,7 @@ export class DiffHunksRenderer<LAnnotation = undefined> {
             hunkSpecs: undefined,
             isFirstHunk: false,
             isLastHunk: true,
-            isExpandable: !fileDiff.isPartial,
+            isExpandable,
           });
         }
         context.incrementRowCount(1);

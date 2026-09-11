@@ -6,6 +6,8 @@ import {
   type CodeViewOptions,
   type DiffIndicators,
   type DiffLineAnnotation,
+  type ExpansionDirections,
+  type FileDiffMetadata,
   type LineAnnotation,
   type SelectedLineRange,
   type ThemeTypes,
@@ -68,6 +70,11 @@ interface ActiveDraftComment {
   key: string;
 }
 
+// See DiffsHubViewerProps.resolvePartialDiff.
+export type ResolvePartialDiff = (
+  item: CodeViewDiffItem<CommentMetadata>
+) => Promise<FileDiffMetadata | null>;
+
 interface DiffsHubViewerProps {
   className?: string;
   diffStyle: 'split' | 'unified';
@@ -88,6 +95,12 @@ interface DiffsHubViewerProps {
   ): Promise<DiffsHubDraftCommentSaveResult>;
   onLineLinkChange(selection: CodeViewLineSelection | null): void;
   onViewerReady(): void;
+  // When set, partial diffs (parsed from a patch) show GitHub-style "expand
+  // unchanged lines" buttons; the first click resolves the full file contents
+  // through this callback (null = unavailable, e.g. the file drifted or the
+  // fetch failed) and the item is upgraded in place. Must be referentially
+  // stable for the viewer's lifetime.
+  resolvePartialDiff?: ResolvePartialDiff;
 }
 
 export const DiffsHubViewer = memo(function DiffsHubViewer({
@@ -108,6 +121,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   onSaveDraftComment,
   onLineLinkChange,
   onViewerReady,
+  resolvePartialDiff,
 }: DiffsHubViewerProps) {
   const nextCommentKeyRef = useRef(0);
   const activeDraftRef = useRef<ActiveDraftComment | null>(null);
@@ -424,6 +438,55 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
     }
   });
 
+  // First click on an expand button of a still-partial diff: resolve the full
+  // file contents, upgrade the item in place, then re-run the requested
+  // expansion natively. Later clicks skip straight to the native path because
+  // the upgraded diff is no longer partial.
+  const handlePartialExpandHunk = useStableCallback(
+    async (
+      context: {
+        item: CodeViewDiffItem<CommentMetadata>;
+        instance: {
+          expandHunk(
+            hunkIndex: number,
+            direction: ExpansionDirections,
+            expansionLineCountOverride?: number
+          ): void;
+        };
+      },
+      hunkIndex: number,
+      direction: ExpansionDirections,
+      expansionLineCountOverride?: number
+    ) => {
+      if (resolvePartialDiff == null) {
+        return;
+      }
+      const upgraded = await resolvePartialDiff(context.item);
+      if (upgraded == null) {
+        return;
+      }
+      const viewer = viewerRef.current;
+      const item = viewer?.getItem(context.item.id);
+      if (viewer == null || item == null || !isDiffItem(item)) {
+        return;
+      }
+      // A concurrent click on another button of the same file may have
+      // already swapped in the upgraded diff; only the first one updates.
+      if (item.fileDiff.isPartial) {
+        item.fileDiff = upgraded;
+        item.version = getNextItemVersion(item);
+        if (!viewer.updateItem(item)) {
+          return;
+        }
+      }
+      context.instance.expandHunk(
+        hunkIndex,
+        direction,
+        expansionLineCountOverride
+      );
+    }
+  );
+
   const renderCommentAnnotation = useStableCallback(
     (
       annotation:
@@ -527,14 +590,33 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         onLineSelectionEnd(range, context) {
           handleLineSelectionEnd(range, context.item);
         },
+        ...(resolvePartialDiff == null
+          ? undefined
+          : {
+              onPartialExpandHunk(
+                hunkIndex,
+                direction,
+                expansionLineCountOverride,
+                context
+              ) {
+                void handlePartialExpandHunk(
+                  context,
+                  hunkIndex,
+                  direction,
+                  expansionLineCountOverride
+                );
+              },
+            }),
       }) satisfies CodeViewOptions<CommentMetadata>,
     [
       diffIndicators,
       diffStyle,
       handleCreateDraftComment,
       handleLineSelectionEnd,
+      handlePartialExpandHunk,
       lineNumbers,
       overflow,
+      resolvePartialDiff,
       showBackgrounds,
       themeType,
     ]

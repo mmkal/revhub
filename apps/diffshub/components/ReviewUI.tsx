@@ -1,7 +1,15 @@
 'use client';
 
-import { type DiffIndicators } from '@pierre/diffs';
-import { type CodeViewHandle, useWorkerPool } from '@pierre/diffs/react';
+import {
+  type DiffIndicators,
+  type FileDiffMetadata,
+  processFile,
+} from '@pierre/diffs';
+import {
+  type CodeViewHandle,
+  useStableCallback,
+  useWorkerPool,
+} from '@pierre/diffs/react';
 import { type ColorMode } from '@pierre/theming';
 import { useThemeController } from '@pierre/theming/react';
 import {
@@ -23,7 +31,7 @@ import { DiffsHubHeader } from './DiffsHubHeader';
 import { DiffsHubSidebar } from './DiffsHubSidebar';
 import { DiffsHubViewerTabs, type ViewerTab } from './DiffsHubViewerTabs';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
-import { DiffsHubViewer } from './DiffsHubViewer';
+import { DiffsHubViewer, type ResolvePartialDiff } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
 import { applyDiffsHubLineHashTarget, usePatchLoader } from './usePatchLoader';
 import { useThemeCycle } from './useThemeCycle';
@@ -40,6 +48,10 @@ import {
   saveFileGroupsText,
 } from '@/lib/fileGroups';
 import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
+import {
+  deriveOldFileContents,
+  getPatchContentSource,
+} from '@/lib/partialDiffExpansion';
 import { type DiffSearchMatch, searchDiffItems } from '@/lib/searchDiffHunks';
 import { readSinceSha, writeSinceSha } from '@/lib/sinceParam';
 import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
@@ -188,10 +200,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         if (!canceled) {
           setPullInfo(response.pull);
           if (response.pull == null && response.warning) {
-            // Unauthenticated requests share GitHub's per-IP quota, so this
-            // is usually a rate limit: say so instead of silently hiding the
-            // description panel and the since-picker.
-            toast.warning(response.warning, { id: 'pull-info-warning' });
+            // This only happens for signed-out visitors (per-IP rate limit,
+            // private repo...). The description panel and since-picker just
+            // stay hidden; a toast on every page view was too shouty.
+            console.warn(response.warning);
           }
         }
       } catch (error) {
@@ -208,7 +220,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         if (!canceled) {
           setPullTimeline(response.entries);
           if (response.entries.length === 0 && response.warning) {
-            toast.warning(response.warning, { id: 'pull-info-warning' });
+            console.warn(response.warning);
           }
         }
       } catch (error) {
@@ -269,6 +281,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     commentSections,
     diffStats,
     errorMessage,
+    getRawPatchTextForItem,
     initialItems,
     loadState,
     onLineLinkChange,
@@ -284,6 +297,92 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     patchPath,
     viewerRef,
   });
+
+  // "Expand unchanged lines": only offered when the diff came straight from
+  // github.com and the patch path maps to a fetchable git ref. Passing
+  // undefined keeps the expand buttons hidden entirely.
+  const partialDiffCacheRef = useRef(
+    new Map<string, Promise<FileDiffMetadata | null>>()
+  );
+  const canExpandPartialDiffs =
+    (domain == null || domain === '') &&
+    patchPath != null &&
+    getPatchContentSource(patchPath) != null;
+  const resolvePartialDiff: ResolvePartialDiff = useStableCallback(
+    async (item) => {
+      const currentPatchPath = patchPath;
+      const source =
+        currentPatchPath == null
+          ? null
+          : getPatchContentSource(currentPatchPath);
+      if (source == null) {
+        return null;
+      }
+      const cache = partialDiffCacheRef.current;
+      const cacheKey = `${currentPatchPath}:${item.id}`;
+      const existing = cache.get(cacheKey);
+      if (existing != null) {
+        return existing;
+      }
+      const { fileDiff } = item;
+      // Prefer the exact head sha once the PR metadata has loaded; the
+      // refs/pull/N/head fallback can drift if the branch was pushed to
+      // after the diff was fetched (deriveOldFileContents catches that and
+      // the expansion quietly stays unavailable).
+      const ref =
+        source.kind === 'pull' && pullInfo != null
+          ? pullInfo.headSha
+          : source.ref;
+      const promise = (async (): Promise<FileDiffMetadata | null> => {
+        const rawPatchText = getRawPatchTextForItem(item.id);
+        if (rawPatchText == null) {
+          return null;
+        }
+        const params = new URLSearchParams({
+          owner: source.owner,
+          repo: source.repo,
+          ref,
+          path: fileDiff.name,
+        });
+        const response = await fetch(`/api/file?${params}`);
+        if (!response.ok) {
+          return null;
+        }
+        const newContents = await response.text();
+        const oldContents = deriveOldFileContents(rawPatchText, newContents);
+        if (oldContents == null) {
+          return null;
+        }
+        const upgraded = processFile(rawPatchText, {
+          isGitDiff: true,
+          cacheKey: `${fileDiff.cacheKey || item.id}:expanded`,
+          oldFile: {
+            name: fileDiff.prevName || fileDiff.name,
+            contents: oldContents,
+          },
+          newFile: { name: fileDiff.name, contents: newContents },
+        });
+        if (upgraded == null || upgraded.isPartial) {
+          return null;
+        }
+        return upgraded;
+      })().catch((error) => {
+        console.warn(
+          'Failed to load full file contents for hunk expansion',
+          error
+        );
+        return null;
+      });
+      cache.set(cacheKey, promise);
+      const result = await promise;
+      if (result == null) {
+        // Leave failures uncached so another click can retry (e.g. after a
+        // transient network error or rate limit).
+        cache.delete(cacheKey);
+      }
+      return result;
+    }
+  );
   // The raw YAML groups config for this repo. Kept in localStorage (loaded
   // after mount — it's a browser-only store) so it survives reloads and
   // applies to every PR in the same repo.
@@ -975,6 +1074,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               }
               onLineLinkChange={onLineLinkChange}
               onViewerReady={handleViewerReady}
+              resolvePartialDiff={
+                canExpandPartialDiffs ? resolvePartialDiff : undefined
+              }
             />
           ) : (
             <DiffsHubGroupedViewer
@@ -1002,6 +1104,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               }
               onLineLinkChange={onLineLinkChange}
               onViewerReady={handleViewerReady}
+              resolvePartialDiff={
+                canExpandPartialDiffs ? resolvePartialDiff : undefined
+              }
             />
             )}
           </div>

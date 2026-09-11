@@ -8,7 +8,10 @@ import type {
 import { type CodeViewHandle, useStableCallback } from '@pierre/diffs/react';
 import { memo, type RefObject, useEffect, useMemo, useRef } from 'react';
 
-import { DiffsHubViewer } from './DiffsHubViewer';
+import {
+  DiffsHubViewer,
+  type ResolvePartialDiff,
+} from './DiffsHubViewer';
 import { cn } from '@/lib/cn';
 import type { SessionUser } from '@/lib/githubReviewComments';
 import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
@@ -57,6 +60,7 @@ interface DiffsHubGroupedViewerProps {
   ): Promise<DiffsHubDraftCommentSaveResult>;
   onViewerReady(): void;
   overflow: 'wrap' | 'scroll';
+  resolvePartialDiff?: ResolvePartialDiff;
   scrollRef: RefObject<HTMLDivElement | null>;
   showBackgrounds: boolean;
   themeType: ThemeTypes;
@@ -85,6 +89,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
   onSaveDraftComment,
   onViewerReady,
   overflow,
+  resolvePartialDiff,
   scrollRef,
   showBackgrounds,
   themeType,
@@ -266,6 +271,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
             onLineLinkChange={onLineLinkChange}
             onSaveDraftComment={onSaveDraftComment}
             onViewerReady={onViewerReady}
+            resolvePartialDiff={resolvePartialDiff}
           />
         </div>
       ))}
