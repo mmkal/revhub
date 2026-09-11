@@ -4,11 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { Button } from '@/components/Button';
-import {
-  annotationCardBase,
-  type AvatarName,
-  getRandomPersona,
-} from '@/lib/annotation';
+import { annotationCardBase } from '@/lib/annotation';
 import {
   annotationThreadClassName,
   type AnnotationThreadPosition,
@@ -20,21 +16,20 @@ interface DraftAnnotationProps {
   annotation: DiffLineAnnotation<DraftCommentMetadata>;
   authorAvatarAlt: string;
   authorAvatarUrl: string | null;
+  // True when this draft is a saved comment reopened for editing; cancel
+  // then restores the comment rather than discarding it.
+  isEditing?: boolean;
   itemId: string;
   threadPosition: AnnotationThreadPosition;
   onCancel(itemId: string, key: string): void;
-  onSave(
-    itemId: string,
-    key: string,
-    message: string,
-    author: AvatarName
-  ): Promise<void> | void;
+  onSave(itemId: string, key: string, message: string): Promise<void> | void;
 }
 
 export function DraftAnnotation({
   annotation,
   authorAvatarAlt,
   authorAvatarUrl,
+  isEditing = false,
   itemId,
   threadPosition,
   onCancel,
@@ -42,7 +37,6 @@ export function DraftAnnotation({
 }: DraftAnnotationProps) {
   const [message, setMessage] = useState(annotation.metadata.message);
   const [isSaving, setIsSaving] = useState(false);
-  const [persona] = useState(getRandomPersona);
   const isMountedRef = useRef(false);
   const isSavingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -56,7 +50,7 @@ export function DraftAnnotation({
     isSavingRef.current = true;
     setIsSaving(true);
     try {
-      await onSave(itemId, annotation.metadata.key, trimmedMessage, persona.name);
+      await onSave(itemId, annotation.metadata.key, trimmedMessage);
     } finally {
       isSavingRef.current = false;
       if (isMountedRef.current) {
@@ -69,7 +63,15 @@ export function DraftAnnotation({
     if (isSavingRef.current) {
       return;
     }
-    if (trimmedMessage.length > 0 && !window.confirm('Discard this comment?')) {
+    // A fresh draft warns when it has any content; an edit only warns when
+    // the message actually changed.
+    const shouldConfirm = isEditing
+      ? trimmedMessage !== annotation.metadata.message.trim()
+      : trimmedMessage.length > 0;
+    const confirmMessage = isEditing
+      ? 'Discard your changes to this comment?'
+      : 'Discard this comment?';
+    if (shouldConfirm && !window.confirm(confirmMessage)) {
       return;
     }
     onCancel(itemId, annotation.metadata.key);
@@ -107,7 +109,7 @@ export function DraftAnnotation({
       <div className="flex w-full gap-2.5">
         <CommentAuthorAvatar
           alt={authorAvatarAlt}
-          seed={persona.name}
+          seed={authorAvatarAlt}
           src={authorAvatarUrl}
         />
         <div className="min-w-0 flex-1 rounded-md border border-[#d0d7de] bg-[var(--diffshub-annotation-bg,var(--color-card))] dark:border-[#30363d]">

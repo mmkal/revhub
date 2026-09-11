@@ -37,6 +37,9 @@ interface ExampleAnnotationProps {
   showReplyBox: boolean;
   threadPosition: AnnotationThreadPosition;
   onDelete(itemId: string, key: string): void;
+  // Only editable comments (browser-local ones) pass this; without it the
+  // Edit menu item stays disabled.
+  onEdit?(itemId: string, key: string): void;
   onReply(initialMessage: string): void;
   onToggleSelection(selection: CodeViewLineSelection): void;
 }
@@ -47,6 +50,7 @@ export const ExampleAnnotation = memo(function ExampleAnnotation({
   showReplyBox,
   threadPosition,
   onDelete,
+  onEdit,
   onReply,
   onToggleSelection,
 }: ExampleAnnotationProps) {
@@ -86,6 +90,11 @@ export const ExampleAnnotation = memo(function ExampleAnnotation({
             htmlUrl={annotation.metadata.htmlUrl}
             message={annotation.metadata.message}
             onDelete={() => onDelete(itemId, annotation.metadata.key)}
+            onEdit={
+              onEdit == null
+                ? undefined
+                : () => onEdit(itemId, annotation.metadata.key)
+            }
             onQuoteReply={() =>
               onReply(quotedReplyMarkdown(annotation.metadata.message))
             }
@@ -113,6 +122,7 @@ interface CommentActionsMenuProps {
   htmlUrl: string | null;
   message: string;
   onDelete(): void;
+  onEdit?(): void;
   onQuoteReply(): void;
 }
 
@@ -120,6 +130,7 @@ function CommentActionsMenu({
   htmlUrl,
   message,
   onDelete,
+  onEdit,
   onQuoteReply,
 }: CommentActionsMenuProps) {
   return (
@@ -171,7 +182,11 @@ function CommentActionsMenu({
           Reference in a new issue
         </CommentMenuItem>
         <DropdownMenuSeparator className="mx-0 my-0 bg-[#d8dee4] dark:bg-[#30363d]" />
-        <CommentMenuItem disabled icon={<Pencil className="size-4" />}>
+        <CommentMenuItem
+          disabled={onEdit == null}
+          icon={<Pencil className="size-4" />}
+          onSelect={onEdit}
+        >
           Edit
         </CommentMenuItem>
         <CommentMenuItem

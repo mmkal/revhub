@@ -20,7 +20,6 @@ import { DraftAnnotation } from './DraftAnnotation';
 import { ExampleAnnotation } from './ExampleAnnotation';
 import { ThemedCodeView } from './ThemedCodeView';
 import { useChromeThemeProps } from './useChromeThemeProps';
-import type { AvatarName } from '@/lib/annotation';
 import { getAnnotationThreadState } from '@/lib/annotationThread';
 import { buildAnnotationThemeStyle } from '@/lib/annotationThemeStyle';
 import { classifyCommentLineType } from '@/lib/classifyCommentLineType';
@@ -34,10 +33,15 @@ import { isDiffItem } from '@/lib/isDiffItem';
 import { isDraftAnnotation } from '@/lib/isDraftAnnotation';
 import { isDraftMetadata } from '@/lib/isDraftMetadata';
 import { isSavedAnnotation } from '@/lib/isSavedAnnotation';
+import {
+  LOCAL_COMMENT_KEY_PREFIX,
+  localCommentAuthor,
+} from '@/lib/localComments';
 import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
 import type {
   CommentMetadata,
   DiffsHubDeletedCommentEvent,
+  SavedCommentMetadata,
   DiffsHubDraftCommentSaveInput,
   DiffsHubDraftCommentSaveResult,
   DiffsHubSavedCommentEvent,
@@ -125,6 +129,10 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
 }: DiffsHubViewerProps) {
   const nextCommentKeyRef = useRef(0);
   const activeDraftRef = useRef<ActiveDraftComment | null>(null);
+  // Saved comments currently reopened for editing, keyed by comment key.
+  // The value is the pre-edit metadata so cancel restores the comment
+  // instead of deleting it.
+  const editingCommentsRef = useRef(new Map<string, SavedCommentMetadata>());
   const [selectedLines, setSelectedLines] =
     useState<CodeViewLineSelection | null>(null);
   const { style: chromeStyle } = useChromeThemeProps(diffshubChromeMapping);
@@ -173,6 +181,59 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
     }
   );
 
+  // Drafts being cleared fall into two kinds: brand-new drafts are dropped,
+  // while a saved comment reopened for editing is restored to its pre-edit
+  // state so the comment itself survives.
+  const restoreOrDropDraft = (
+    annotation: DiffLineAnnotation<CommentMetadata>
+  ): DiffLineAnnotation<CommentMetadata> | null => {
+    const original = editingCommentsRef.current.get(annotation.metadata.key);
+    if (original == null) {
+      return null;
+    }
+    editingCommentsRef.current.delete(annotation.metadata.key);
+    return { ...annotation, metadata: original };
+  };
+
+  // Reopens a saved comment in the draft form (same key, message prefilled).
+  // Saving overwrites the stored comment; cancel restores it unchanged.
+  const handleEditComment = useStableCallback(
+    (itemId: string, key: string) => {
+      const { current: viewer } = viewerRef;
+      if (viewer == null) {
+        return;
+      }
+
+      const updatedItem = updateViewerDiffItem(viewer, itemId, (item) => {
+        const annotation = item.annotations?.find(
+          (candidate) => candidate.metadata.key === key
+        );
+        if (annotation == null || !isSavedAnnotation(annotation)) {
+          return false;
+        }
+        editingCommentsRef.current.set(key, annotation.metadata);
+        item.annotations = (item.annotations ?? []).map((candidate) =>
+          candidate === annotation
+            ? {
+                ...candidate,
+                metadata: {
+                  kind: 'draft',
+                  key,
+                  message: annotation.metadata.message,
+                  range: annotation.metadata.range,
+                },
+              }
+            : candidate
+        );
+        return true;
+      });
+
+      if (updatedItem != null) {
+        activeDraftRef.current = { itemId, key };
+      }
+    }
+  );
+
   const handleCreateDraftComment = useStableCallback(
     (range: SelectedLineRange, itemId: string, initialMessage: string) => {
       const side = range.endSide ?? range.side;
@@ -205,10 +266,19 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
             return false;
           }
 
-          const nextAnnotations = item.annotations.filter(
-            (annotation) => annotation.metadata.key !== activeDraft.key
-          );
-          if (nextAnnotations.length === item.annotations.length) {
+          const nextAnnotations = item.annotations.flatMap((annotation) => {
+            if (annotation.metadata.key !== activeDraft.key) {
+              return [annotation];
+            }
+            const restored = restoreOrDropDraft(annotation);
+            return restored == null ? [] : [restored];
+          });
+          if (
+            nextAnnotations.length === item.annotations.length &&
+            nextAnnotations.every(
+              (annotation, index) => annotation === item.annotations?.[index]
+            )
+          ) {
             return false;
           }
 
@@ -218,8 +288,14 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       }
 
       const updatedItem = updateViewerDiffItem(viewer, itemId, (item) => {
-        const nonDraftAnnotations = (item.annotations ?? []).filter(
-          (annotation) => !isDraftMetadata(annotation.metadata)
+        const nonDraftAnnotations = (item.annotations ?? []).flatMap(
+          (annotation) => {
+            if (!isDraftMetadata(annotation.metadata)) {
+              return [annotation];
+            }
+            const restored = restoreOrDropDraft(annotation);
+            return restored == null ? [] : [restored];
+          }
         );
         item.annotations = [...nonDraftAnnotations, draftAnnotation];
         return true;
@@ -237,6 +313,29 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       if (viewer == null) {
         return;
       }
+
+      // Canceling an edit: put the saved comment back instead of removing.
+      if (editingCommentsRef.current.has(key)) {
+        updateViewerDiffItem(viewer, itemId, (editedItem) => {
+          if (editedItem.annotations == null) {
+            return false;
+          }
+          editedItem.annotations = editedItem.annotations.map((annotation) => {
+            if (annotation.metadata.key !== key) {
+              return annotation;
+            }
+            return restoreOrDropDraft(annotation) ?? annotation;
+          });
+          return true;
+        });
+        editingCommentsRef.current.delete(key);
+        const { current: activeDraft } = activeDraftRef;
+        if (activeDraft?.itemId === itemId && activeDraft.key === key) {
+          activeDraftRef.current = null;
+        }
+        return;
+      }
+
       const item = viewer.getItem(itemId);
       const removedAnnotation =
         item != null && isDiffItem(item)
@@ -287,7 +386,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   );
 
   const handleSaveDraftComment = useStableCallback(
-    async (itemId: string, key: string, message: string, author: AvatarName) => {
+    async (itemId: string, key: string, message: string) => {
       const trimmedMessage = message.trim();
       const { current: viewer } = viewerRef;
       if (trimmedMessage.length === 0 || viewer == null) {
@@ -332,8 +431,11 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
           return;
         }
       } else {
+        // No save destination (e.g. a compare diff with no local-comments
+        // handler wired): keep the comment in memory only, clearly labeled
+        // as local rather than under a made-up persona name.
         savedComment = {
-          author,
+          author: localCommentAuthor(currentUser),
           avatarUrl: currentUser?.avatarUrl || null,
           htmlUrl: null,
           key,
@@ -341,6 +443,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         };
       }
 
+      editingCommentsRef.current.delete(key);
       const updatedItem = updateViewerDiffItem(viewer, itemId, (item) => {
         if (item.annotations == null) {
           return false;
@@ -508,6 +611,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
             annotation={annotation}
             authorAvatarAlt={currentUser?.login || 'GitHub user'}
             authorAvatarUrl={currentUser?.avatarUrl || null}
+            isEditing={editingCommentsRef.current.has(annotation.metadata.key)}
             itemId={item.id}
             threadPosition={threadState.position}
             onCancel={handleRemoveComment}
@@ -528,6 +632,11 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
           showReplyBox={threadState.isLast && !threadState.hasDraft}
           threadPosition={threadState.position}
           onDelete={handleRemoveComment}
+          onEdit={
+            annotation.metadata.key.startsWith(LOCAL_COMMENT_KEY_PREFIX)
+              ? handleEditComment
+              : undefined
+          }
           onReply={(initialMessage) =>
             handleCreateDraftComment(
               annotation.metadata.range,

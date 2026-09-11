@@ -64,6 +64,7 @@ interface DiffsHubSidebarProps {
   diffStats: DiffsHubDiffStatsData | null;
   groupStats?: readonly DiffsHubGroupDiffStats[];
   mobileOverlayOpen?: boolean;
+  onCopyCommentsMarkdown?(): void;
   onMobileClose(): void;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
@@ -79,6 +80,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   diffStats,
   groupStats,
   mobileOverlayOpen = false,
+  onCopyCommentsMarkdown,
   onMobileClose,
   onSelectComment,
   onSelectItem,
@@ -303,6 +305,7 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
           >
             <DiffsHubCommentsList
               commentSections={commentSections}
+              onCopyMarkdown={onCopyCommentsMarkdown}
               onSelectComment={onSelectComment}
               onSelectItem={onSelectItem}
             />

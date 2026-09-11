@@ -48,6 +48,17 @@ import {
   saveFileGroupsText,
 } from '@/lib/fileGroups';
 import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
+import { isDiffItem } from '@/lib/isDiffItem';
+import {
+  applyLocalComments,
+  createLocalCommentKey,
+  formatLocalCommentsMarkdown,
+  loadLocalComments,
+  LOCAL_COMMENT_KEY_PREFIX,
+  type LocalComment,
+  localCommentAuthor,
+  saveLocalComments,
+} from '@/lib/localComments';
 import {
   deriveOldFileContents,
   getPatchContentSource,
@@ -741,6 +752,40 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     viewerReadyVersion,
   ]);
 
+  // Local comments are scoped to the exact diff path (unlike file groups,
+  // which are repo-scoped): line numbers only make sense against one diff.
+  const localCommentsScope =
+    domain == null || domain === '' ? path : `${domain}${path}`;
+  // localStorage is the single source of truth for local comments. This
+  // effect only runs on load-shaped events (viewer mount, files streamed in,
+  // signed-in user resolving) — never as a result of an in-session save,
+  // where the viewer's own draft-to-saved swap already renders the comment.
+  // Re-applying mid-save raced that swap and duplicated the annotation.
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (pullRef != null || viewer == null || commentFileByItemId == null) {
+      return;
+    }
+
+    setCommentSections(
+      applyLocalComments({
+        author: localCommentAuthor(currentUser),
+        avatarUrl: currentUser?.avatarUrl || null,
+        commentFileByItemId,
+        comments: loadLocalComments(window.localStorage, localCommentsScope),
+        viewer,
+      })
+    );
+  }, [
+    commentFileByItemId,
+    currentUser,
+    localCommentsScope,
+    pullRef,
+    setCommentSections,
+    viewerKey,
+    viewerReadyVersion,
+  ]);
+
   useEffect(() => {
     if (
       pullRef == null ||
@@ -889,6 +934,94 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     [pullRef]
   );
 
+  const handleSaveLocalDraftComment = useStableCallback(
+    async (
+      input: DiffsHubDraftCommentSaveInput
+    ): Promise<DiffsHubDraftCommentSaveResult> => {
+      const file = commentFileByItemId?.get(input.itemId);
+      if (file == null) {
+        throw new Error('Could not find the selected file for this comment.');
+      }
+
+      // A draft whose key is already a local-comment key is a saved comment
+      // reopened for editing: overwrite it in place. Fresh drafts get a new
+      // key and are appended.
+      const existing = loadLocalComments(window.localStorage, localCommentsScope);
+      const isEdit =
+        input.key.startsWith(LOCAL_COMMENT_KEY_PREFIX) &&
+        existing.some((entry) => entry.key === input.key);
+      const key = isEdit ? input.key : createLocalCommentKey();
+      const comment: LocalComment = {
+        key,
+        path: file.path,
+        side: input.side,
+        lineNumber: input.lineNumber,
+        message: input.message,
+        range: input.range,
+        createdAt: new Date().toISOString(),
+      };
+      saveLocalComments(
+        window.localStorage,
+        localCommentsScope,
+        isEdit
+          ? existing.map((entry) =>
+              entry.key === key
+                ? { ...entry, message: input.message }
+                : entry
+            )
+          : [...existing, comment]
+      );
+      return {
+        author: localCommentAuthor(currentUser),
+        avatarUrl: currentUser?.avatarUrl || null,
+        htmlUrl: null,
+        key,
+        message: input.message,
+      };
+    }
+  );
+
+  const handleDeleteLocalComment = useStableCallback(
+    async (comment: DiffsHubDeletedCommentEvent): Promise<void> => {
+      saveLocalComments(
+        window.localStorage,
+        localCommentsScope,
+        loadLocalComments(window.localStorage, localCommentsScope).filter(
+          (entry) => entry.key !== comment.key
+        )
+      );
+    }
+  );
+
+  let localCommentCount = 0;
+  if (pullRef == null) {
+    for (const section of commentSections) {
+      localCommentCount += section.comments.length;
+    }
+  }
+  const buildLocalCommentsMarkdown = useStableCallback(() =>
+    formatLocalCommentsMarkdown({
+      title: localCommentsScope.replace(/^\//, ''),
+      sections: commentSections,
+      getFileDiff: (itemId) => {
+        const item = viewerRef.current?.getItem(itemId);
+        return item != null && isDiffItem(item) ? item.fileDiff : undefined;
+      },
+    })
+  );
+
+  const handleCopyCommentsMarkdown = useStableCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(buildLocalCommentsMarkdown());
+      toast.success(
+        `Copied ${localCommentCount} comment${localCommentCount === 1 ? '' : 's'} as Markdown`
+      );
+    } catch (error) {
+      console.warn('Failed to copy comments', error);
+      toast.error('Could not copy to the clipboard.');
+    }
+  });
+
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 767px)');
     const updateMobileState = (matches: boolean) => {
@@ -1029,6 +1162,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             diffStats={diffStats}
             groupStats={groupStats}
             mobileOverlayOpen={fileTreeOverlayOpen}
+            onCopyCommentsMarkdown={
+              pullRef == null ? handleCopyCommentsMarkdown : undefined
+            }
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
             scrollRef={scrollRef}
@@ -1067,10 +1203,14 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}
               onDeleteSavedComment={
-                pullRef == null ? undefined : handleDeleteGitHubSavedComment
+                pullRef == null
+                  ? handleDeleteLocalComment
+                  : handleDeleteGitHubSavedComment
               }
               onSaveDraftComment={
-                pullRef == null ? undefined : handleSaveGitHubDraftComment
+                pullRef == null
+                  ? handleSaveLocalDraftComment
+                  : handleSaveGitHubDraftComment
               }
               onLineLinkChange={onLineLinkChange}
               onViewerReady={handleViewerReady}
@@ -1097,10 +1237,14 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}
               onDeleteSavedComment={
-                pullRef == null ? undefined : handleDeleteGitHubSavedComment
+                pullRef == null
+                  ? handleDeleteLocalComment
+                  : handleDeleteGitHubSavedComment
               }
               onSaveDraftComment={
-                pullRef == null ? undefined : handleSaveGitHubDraftComment
+                pullRef == null
+                  ? handleSaveLocalDraftComment
+                  : handleSaveGitHubDraftComment
               }
               onLineLinkChange={onLineLinkChange}
               onViewerReady={handleViewerReady}
@@ -1125,6 +1269,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           onSubmit={handleSubmitFileGroups}
         />
       )}
+
     </ReviewGrid>
   );
 }

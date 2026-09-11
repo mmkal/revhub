@@ -2,6 +2,7 @@
 
 import type { AnnotationSide } from '@pierre/diffs';
 import { IconConvoFill, IconPlus } from '@pierre/icons';
+import { Copy } from 'lucide-react';
 import { memo, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { CommentMarkdown } from './CommentMarkdown';
@@ -15,6 +16,9 @@ import type {
 
 interface DiffsHubCommentsListProps {
   commentSections: readonly DiffsHubSavedCommentItem[];
+  // Set on diffs whose comments are browser-local (no PR to post to): shows
+  // the "Copy as Markdown" button and adjusts the empty-state copy.
+  onCopyMarkdown?(): void;
   onSelectComment?(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem?(itemId: string): void;
 }
@@ -94,6 +98,7 @@ function handleRowKeyDown(
 
 export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
   commentSections,
+  onCopyMarkdown,
   onSelectComment,
   onSelectItem,
 }: DiffsHubCommentsListProps) {
@@ -108,7 +113,8 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
             <span className="light:text-white light:bg-[rgb(0,159,255)] inline-flex h-[20px] w-[20px] items-center justify-center rounded-[4px] align-top dark:bg-[rgb(0,159,255)] dark:text-black">
               <IconPlus />
             </span>{' '}
-            button to add GitHub review comments.
+            button to add {onCopyMarkdown == null ? 'GitHub review' : 'local'}{' '}
+            comments.
           </p>
         </div>
       </div>
@@ -122,6 +128,18 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
         'h-full min-h-0 overflow-auto overscroll-contain pl-3 pb-3 pr-[max(0px,calc(12px-var(--cv-mini-gutter-vertical)))]'
       )}
     >
+      {onCopyMarkdown != null && (
+        <div className="px-3 pt-3">
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] px-3 py-2 text-sm font-medium outline-none hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
+            onClick={onCopyMarkdown}
+          >
+            <Copy className="size-4" />
+            Copy as Markdown
+          </button>
+        </div>
+      )}
       {commentSections.map((section) => (
         <section key={section.itemId}>
           {onSelectItem != null ? (
