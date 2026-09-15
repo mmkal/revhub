@@ -1,7 +1,6 @@
 import picomatch from 'picomatch';
 import { parse as parseYaml } from 'yaml';
 
-import { parseGitHubPullRef } from './githubReviewComments';
 
 // Files that match none of the configured groups land here, appended as the
 // final group so nothing silently disappears from the viewer.
@@ -62,12 +61,18 @@ export function parseFileGroupsConfig(text: string): FileGroupsConfig {
   };
 }
 
-// Groups configs are scoped to the repo (not the individual PR) so a config
-// written while reviewing one PR applies to every PR in that repo. Non-PR
-// paths fall back to the full route path as the scope.
+// Any GitHub-shaped diff route: pull, compare, or commit. Used to scope the
+// groups config to the repo across all three, so a config written on a PR
+// also applies to that repo's compare/commit views.
+const GITHUB_REPO_DIFF_PATH_PATTERN =
+  /^\/?([^/]+)\/([^/]+)\/(?:pull|compare|commit)(?:\/|$)/;
+
+// Groups configs are scoped to the repo (not the individual PR/compare) so a
+// config written while reviewing one diff applies to every diff in that
+// repo. Unrecognized paths fall back to the full route path as the scope.
 function getFileGroupsStorageKey(path: string): string {
-  const pullRef = parseGitHubPullRef(path);
-  const scope = pullRef == null ? path : `${pullRef.owner}/${pullRef.repo}`;
+  const match = GITHUB_REPO_DIFF_PATH_PATTERN.exec(path);
+  const scope = match == null ? path : `${match[1]}/${match[2]}`;
   return `diffshub:file-groups:${scope}`;
 }
 
