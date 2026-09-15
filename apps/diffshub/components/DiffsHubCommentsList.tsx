@@ -1,8 +1,8 @@
 'use client';
 
 import type { AnnotationSide } from '@pierre/diffs';
-import { IconConvoFill, IconPlus } from '@pierre/icons';
-import { Copy } from 'lucide-react';
+import { IconChevronSm, IconConvoFill, IconPlus } from '@pierre/icons';
+import { Copy, Trash2 } from 'lucide-react';
 import { memo, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { CommentMarkdown } from './CommentMarkdown';
@@ -16,9 +16,15 @@ import type {
 
 interface DiffsHubCommentsListProps {
   commentSections: readonly DiffsHubSavedCommentItem[];
+  // Local comments written against file versions no longer in the diff.
+  // Rendered collapsed below the live comments with their own copy/clear
+  // actions.
+  outdatedSections?: readonly DiffsHubSavedCommentItem[];
+  onClearOutdated?(): void;
   // Set on diffs whose comments are browser-local (no PR to post to): shows
   // the "Copy as Markdown" button and adjusts the empty-state copy.
   onCopyMarkdown?(): void;
+  onCopyOutdatedMarkdown?(): void;
   onSelectComment?(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem?(itemId: string): void;
 }
@@ -98,11 +104,19 @@ function handleRowKeyDown(
 
 export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
   commentSections,
+  outdatedSections,
+  onClearOutdated,
   onCopyMarkdown,
+  onCopyOutdatedMarkdown,
   onSelectComment,
   onSelectItem,
 }: DiffsHubCommentsListProps) {
-  if (commentSections.length === 0) {
+  const outdated = outdatedSections ?? [];
+  let outdatedCount = 0;
+  for (const section of outdated) {
+    outdatedCount += section.comments.length;
+  }
+  if (commentSections.length === 0 && outdatedCount === 0) {
     return (
       <div className="text-muted-foreground flex h-full min-h-0 flex-col items-center justify-center gap-2 px-7 text-center text-sm">
         <IconConvoFill size={24} className="mb-2" />
@@ -214,6 +228,83 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
           </div>
         </section>
       ))}
+      {outdatedCount > 0 && (
+        <details className="mt-3 px-3">
+          <summary className="text-muted-foreground hover:text-foreground cursor-pointer list-none p-0 text-sm font-medium select-none [&::-webkit-details-marker]:hidden">
+            <IconChevronSm
+              aria-hidden
+              className="mr-1 inline-block size-3 align-middle transition-transform [details[open]>summary>&]:rotate-180"
+            />
+            {outdatedCount} outdated comment{outdatedCount === 1 ? '' : 's'}
+          </summary>
+          <p className="text-muted-foreground mt-1 text-xs">
+            Written against earlier versions of these files — line numbers may
+            have shifted.
+          </p>
+          <div className="mt-2 flex gap-2">
+            {onCopyOutdatedMarkdown != null && (
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] px-3 py-1.5 text-xs font-medium outline-none hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
+                onClick={onCopyOutdatedMarkdown}
+              >
+                <Copy className="size-3" />
+                Copy as Markdown
+              </button>
+            )}
+            {onClearOutdated != null && (
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] px-3 py-1.5 text-xs font-medium outline-none hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
+                onClick={() => {
+                  if (window.confirm('Delete all outdated comments?')) {
+                    onClearOutdated();
+                  }
+                }}
+              >
+                <Trash2 className="size-3" />
+                Clear
+              </button>
+            )}
+          </div>
+          {outdated.map((section) => (
+            <section key={section.itemId} className="-mx-3">
+              <div className="text-muted-foreground p-3 pb-2 text-sm font-medium break-all">
+                {section.path}
+              </div>
+              <div className="mx-3 rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] opacity-80 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]">
+                {section.comments.map((comment) => (
+                  <div
+                    key={comment.key}
+                    className="flex w-full items-start gap-2 border-b border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] p-3 text-left text-sm first:rounded-t-lg last:rounded-b-lg last:border-b-0 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
+                  >
+                    <CommentAuthorAvatar
+                      alt={comment.author}
+                      seed={comment.author}
+                      src={comment.avatarUrl}
+                      className="size-5"
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 select-text">
+                      <div className="text-muted-foreground flex gap-1">
+                        {comment.author} commented on Line {comment.lineNumber}
+                      </div>
+                      {comment.lineText != null &&
+                        comment.lineText.trim() !== '' && (
+                          <code className="text-muted-foreground w-full truncate border-l-2 border-[var(--diffshub-card-border,rgb(0_0_0_/_0.15))] pl-2 font-mono text-xs dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.2))]">
+                            {comment.lineText.trim()}
+                          </code>
+                        )}
+                      <CommentMarkdown className="text-foreground w-full">
+                        {comment.message}
+                      </CommentMarkdown>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </details>
+      )}
     </div>
   );
 });

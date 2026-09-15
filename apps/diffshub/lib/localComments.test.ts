@@ -6,6 +6,7 @@ import {
   getDiffLineText,
   loadLocalComments,
   localCommentAuthor,
+  localCommentMatchesFileDiff,
   saveLocalComments,
   type LocalComment,
 } from './localComments';
@@ -79,6 +80,80 @@ test('looks up line text on either side of a partial diff', () => {
   expect(getDiffLineText(fileDiff, 'deletions', 7)).toBe('g');
   // Line outside every hunk's context window: not in the patch.
   expect(getDiffLineText(fileDiff, 'additions', 100)).toBeUndefined();
+});
+
+test('comments go outdated when their file version changes', () => {
+  const fileDiff = processFile(EXAMPLE_PATCH, { isGitDiff: true })!;
+  // The example patch's index line is 84c90a96..17a12f48.
+  const comment = (overrides: Partial<LocalComment>): LocalComment => ({
+    key: 'local-x',
+    path: 'greek.txt',
+    side: 'additions',
+    lineNumber: 3,
+    message: 'm',
+    range: { start: 3, side: 'additions', end: 3 },
+    createdAt: '2026-09-11T00:00:00.000Z',
+    ...overrides,
+  });
+
+  // Matching (or prefix-matching) oid: still current.
+  expect(
+    localCommentMatchesFileDiff(comment({ anchorOid: '17a12f48' }), fileDiff)
+  ).toBe(true);
+  expect(
+    localCommentMatchesFileDiff(comment({ anchorOid: '17a12f48abcd' }), fileDiff)
+  ).toBe(true);
+  // Deletions side anchors to the old blob.
+  expect(
+    localCommentMatchesFileDiff(
+      comment({ side: 'deletions', anchorOid: '84c90a96' }),
+      fileDiff
+    )
+  ).toBe(true);
+
+  // File content changed since the comment was written: outdated.
+  expect(
+    localCommentMatchesFileDiff(comment({ anchorOid: 'deadbeef' }), fileDiff)
+  ).toBe(false);
+  expect(
+    localCommentMatchesFileDiff(
+      comment({ side: 'deletions', anchorOid: '17a12f48' }),
+      fileDiff
+    )
+  ).toBe(false);
+
+  // Legacy entries without an oid can't be verified: treated as current.
+  expect(localCommentMatchesFileDiff(comment({}), fileDiff)).toBe(true);
+});
+
+test('formatter falls back to the stored line text for outdated comments', () => {
+  const markdown = formatLocalCommentsMarkdown({
+    title: 'o/r/compare/a...b (outdated)',
+    sections: [
+      {
+        itemId: 'outdated:greek.txt',
+        path: 'greek.txt',
+        fileOrder: 0,
+        comments: [
+          {
+            author: '(local)',
+            avatarUrl: null,
+            htmlUrl: null,
+            itemId: 'outdated:greek.txt',
+            key: 'local-1',
+            lineNumber: 3,
+            lineType: 'context',
+            lineText: 'B2',
+            message: 'from an older push',
+            range: { start: 3, side: 'additions', end: 3 },
+            side: 'additions',
+          },
+        ],
+      },
+    ],
+    getFileDiff: () => undefined,
+  });
+  expect(markdown).toContain('### greek.txt:3\n> B2\n\nfrom an older push');
 });
 
 test('storage round-trip drops malformed entries', () => {

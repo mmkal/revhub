@@ -64,7 +64,12 @@ interface DiffsHubSidebarProps {
   diffStats: DiffsHubDiffStatsData | null;
   groupStats?: readonly DiffsHubGroupDiffStats[];
   mobileOverlayOpen?: boolean;
+  onClearOutdatedComments?(): void;
   onCopyCommentsMarkdown?(): void;
+  onCopyOutdatedCommentsMarkdown?(): void;
+  // Local comments written against earlier versions of files in this diff,
+  // shown collapsed below the live comments.
+  outdatedCommentSections?: readonly DiffsHubSavedCommentItem[];
   onMobileClose(): void;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
@@ -80,7 +85,10 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   diffStats,
   groupStats,
   mobileOverlayOpen = false,
+  onClearOutdatedComments,
   onCopyCommentsMarkdown,
+  onCopyOutdatedCommentsMarkdown,
+  outdatedCommentSections,
   onMobileClose,
   onSelectComment,
   onSelectItem,
@@ -305,7 +313,10 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
           >
             <DiffsHubCommentsList
               commentSections={commentSections}
+              outdatedSections={outdatedCommentSections}
+              onClearOutdated={onClearOutdatedComments}
               onCopyMarkdown={onCopyCommentsMarkdown}
+              onCopyOutdatedMarkdown={onCopyOutdatedCommentsMarkdown}
               onSelectComment={onSelectComment}
               onSelectItem={onSelectItem}
             />

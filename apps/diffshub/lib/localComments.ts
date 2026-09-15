@@ -29,6 +29,15 @@ export interface LocalComment {
   message: string;
   range: { start: number; side?: 'additions' | 'deletions'; end: number };
   createdAt: string;
+  // Abbreviated git blob oid (from the patch's `index` line) of the file
+  // version the comment anchors to: newObjectId for additions-side comments,
+  // prevObjectId for deletions-side. Line numbers only stay meaningful while
+  // the blob is unchanged, so a mismatch marks the comment outdated — like
+  // GitHub's "outdated" review comments, but per file instead of per push.
+  anchorOid?: string;
+  // The anchored line's text captured at save time, so outdated comments can
+  // still quote what they were about.
+  lineText?: string;
 }
 
 export const LOCAL_COMMENT_KEY_PREFIX = 'local-';
@@ -95,6 +104,38 @@ export function saveLocalComments(
   }
 }
 
+// The blob oid the given comment must match in the current diff.
+function currentAnchorOid(
+  fileDiff: FileDiffMetadata,
+  side: 'additions' | 'deletions'
+): string | undefined {
+  return side === 'deletions' ? fileDiff.prevObjectId : fileDiff.newObjectId;
+}
+
+// Whether a stored comment still anchors to the right file version. Oids in
+// patches are abbreviated to varying lengths, so compare by prefix. Comments
+// or diffs without oids (legacy entries, exotic patch sources) can't be
+// verified and get the benefit of the doubt.
+export function localCommentMatchesFileDiff(
+  comment: LocalComment,
+  fileDiff: FileDiffMetadata
+): boolean {
+  const stored = comment.anchorOid;
+  const current = currentAnchorOid(fileDiff, comment.side);
+  if (stored == null || current == null) {
+    return true;
+  }
+  return stored.startsWith(current) || current.startsWith(stored);
+}
+
+export interface AppliedLocalComments {
+  sections: DiffsHubSavedCommentItem[];
+  // Comments whose file is gone from the diff or whose file content changed
+  // since they were written (line numbers no longer meaningful). Not
+  // rendered inline; surfaced in a collapsed sidebar section instead.
+  outdatedSections: DiffsHubSavedCommentItem[];
+}
+
 interface ApplyLocalCommentsInput {
   author: string;
   avatarUrl: string | null;
@@ -112,7 +153,7 @@ export function applyLocalComments({
   commentFileByItemId,
   comments,
   viewer,
-}: ApplyLocalCommentsInput): DiffsHubSavedCommentItem[] {
+}: ApplyLocalCommentsInput): AppliedLocalComments {
   const pathToItemId = new Map<string, string>();
   for (const [itemId, file] of commentFileByItemId) {
     if (!pathToItemId.has(file.path)) {
@@ -126,15 +167,19 @@ export function applyLocalComments({
   >();
   const sectionsByItemId = new Map<string, DiffsHubSavedCommentItem>();
 
+  const outdated: LocalComment[] = [];
   for (const comment of comments) {
     const itemId = pathToItemId.get(comment.path);
-    if (itemId == null) {
-      continue;
-    }
-
-    const item = viewer.getItem(itemId);
-    const file = commentFileByItemId.get(itemId);
-    if (item == null || file == null || !isDiffItem(item)) {
+    const item = itemId == null ? undefined : viewer.getItem(itemId);
+    const file = itemId == null ? undefined : commentFileByItemId.get(itemId);
+    if (
+      itemId == null ||
+      item == null ||
+      file == null ||
+      !isDiffItem(item) ||
+      !localCommentMatchesFileDiff(comment, item.fileDiff)
+    ) {
+      outdated.push(comment);
       continue;
     }
 
@@ -209,9 +254,52 @@ export function applyLocalComments({
     viewer.updateItem(item);
   }
 
-  return Array.from(sectionsByItemId.values()).sort(
-    (left, right) => left.fileOrder - right.fileOrder
-  );
+  return {
+    sections: Array.from(sectionsByItemId.values()).sort(
+      (left, right) => left.fileOrder - right.fileOrder
+    ),
+    outdatedSections: buildOutdatedSections(outdated, author, avatarUrl),
+  };
+}
+
+// Groups outdated comments by file path into the same section shape the
+// sidebar renders, in stored (chronological) order. The synthetic item ids
+// never match viewer items, so these sections are display-only.
+function buildOutdatedSections(
+  comments: readonly LocalComment[],
+  author: string,
+  avatarUrl: string | null
+): DiffsHubSavedCommentItem[] {
+  const sectionsByPath = new Map<string, DiffsHubSavedCommentItem>();
+  for (const comment of comments) {
+    const entry: DiffsHubSavedCommentEntry = {
+      author,
+      avatarUrl,
+      itemId: `outdated:${comment.path}`,
+      key: comment.key,
+      lineNumber: comment.lineNumber,
+      // 'context' renders a neutral "Line N" label — whether the line was an
+      // addition or deletion is unknowable against the current diff.
+      lineType: 'context',
+      lineText: comment.lineText,
+      htmlUrl: null,
+      message: comment.message,
+      range: comment.range,
+      side: comment.side,
+    };
+    const section = sectionsByPath.get(comment.path);
+    if (section == null) {
+      sectionsByPath.set(comment.path, {
+        comments: [entry],
+        fileOrder: sectionsByPath.size,
+        itemId: `outdated:${comment.path}`,
+        path: comment.path,
+      });
+    } else {
+      section.comments.push(entry);
+    }
+  }
+  return Array.from(sectionsByPath.values());
 }
 
 // Looks up the text of a 1-based line number on one side of a diff. Only
@@ -263,9 +351,10 @@ export function formatLocalCommentsMarkdown({
       const sideLabel = comment.side === 'deletions' ? ' (old version)' : '';
       const lines = [`### ${section.path}:${lineLabel}${sideLabel}`];
       const lineText =
-        fileDiff == null
+        (fileDiff == null
           ? undefined
-          : getDiffLineText(fileDiff, comment.side, comment.lineNumber);
+          : getDiffLineText(fileDiff, comment.side, comment.lineNumber)) ??
+        comment.lineText;
       if (lineText != null && lineText.trim() !== '') {
         lines.push(`> ${lineText.trim()}`);
       }

@@ -53,6 +53,7 @@ import {
   applyLocalComments,
   createLocalCommentKey,
   formatLocalCommentsMarkdown,
+  getDiffLineText,
   loadLocalComments,
   LOCAL_COMMENT_KEY_PREFIX,
   type LocalComment,
@@ -101,6 +102,7 @@ import type {
   DiffsHubDraftCommentSaveResult,
   DiffsHubSavedCommentEntry,
   DiffsHubSavedCommentEvent,
+  DiffsHubSavedCommentItem,
 } from '@/lib/types';
 import { upsertSavedCommentSidebarEntry } from '@/lib/upsertSavedCommentSidebarEntry';
 
@@ -669,6 +671,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     jumpToSearchMatch(searchMatches[previous]);
   }, [jumpToSearchMatch, searchMatchIndex, searchMatches]);
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
+  // Local comments whose file changed since they were written (or left the
+  // diff entirely). Shown collapsed at the bottom of the Comments sidebar.
+  const [outdatedLocalSections, setOutdatedLocalSections] = useState<
+    DiffsHubSavedCommentItem[]
+  >([]);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
   const pendingGitHubCommentRestoreRef = useRef(false);
@@ -767,15 +774,15 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       return;
     }
 
-    setCommentSections(
-      applyLocalComments({
-        author: localCommentAuthor(currentUser),
-        avatarUrl: currentUser?.avatarUrl || null,
-        commentFileByItemId,
-        comments: loadLocalComments(window.localStorage, localCommentsScope),
-        viewer,
-      })
-    );
+    const applied = applyLocalComments({
+      author: localCommentAuthor(currentUser),
+      avatarUrl: currentUser?.avatarUrl || null,
+      commentFileByItemId,
+      comments: loadLocalComments(window.localStorage, localCommentsScope),
+      viewer,
+    });
+    setCommentSections(applied.sections);
+    setOutdatedLocalSections(applied.outdatedSections);
   }, [
     commentFileByItemId,
     currentUser,
@@ -951,6 +958,20 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         input.key.startsWith(LOCAL_COMMENT_KEY_PREFIX) &&
         existing.some((entry) => entry.key === input.key);
       const key = isEdit ? input.key : createLocalCommentKey();
+      const item = viewerRef.current?.getItem(input.itemId);
+      const fileDiff = item != null && isDiffItem(item) ? item.fileDiff : null;
+      // Anchor the comment to the file version it was written against, so a
+      // later push that changes this file moves it to the outdated section.
+      const anchorOid =
+        fileDiff == null
+          ? undefined
+          : input.side === 'deletions'
+            ? fileDiff.prevObjectId
+            : fileDiff.newObjectId;
+      const lineText =
+        fileDiff == null
+          ? undefined
+          : getDiffLineText(fileDiff, input.side, input.lineNumber);
       const comment: LocalComment = {
         key,
         path: file.path,
@@ -959,15 +980,15 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         message: input.message,
         range: input.range,
         createdAt: new Date().toISOString(),
+        anchorOid,
+        lineText,
       };
       saveLocalComments(
         window.localStorage,
         localCommentsScope,
         isEdit
           ? existing.map((entry) =>
-              entry.key === key
-                ? { ...entry, message: input.message }
-                : entry
+              entry.key === key ? { ...entry, message: input.message } : entry
             )
           : [...existing, comment]
       );
@@ -1020,6 +1041,45 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       console.warn('Failed to copy comments', error);
       toast.error('Could not copy to the clipboard.');
     }
+  });
+
+  const handleCopyOutdatedCommentsMarkdown = useStableCallback(async () => {
+    const markdown = formatLocalCommentsMarkdown({
+      title: `${localCommentsScope.replace(/^\//, '')} (outdated: written against earlier file versions, line numbers may have shifted)`,
+      sections: outdatedLocalSections,
+      // Outdated item ids never resolve to viewer items; the stored
+      // lineText carries the quote instead.
+      getFileDiff: () => undefined,
+    });
+    let count = 0;
+    for (const section of outdatedLocalSections) {
+      count += section.comments.length;
+    }
+    try {
+      await navigator.clipboard.writeText(markdown);
+      toast.success(
+        `Copied ${count} outdated comment${count === 1 ? '' : 's'} as Markdown`
+      );
+    } catch (error) {
+      console.warn('Failed to copy outdated comments', error);
+      toast.error('Could not copy to the clipboard.');
+    }
+  });
+
+  const handleClearOutdatedComments = useStableCallback(() => {
+    const outdatedKeys = new Set(
+      outdatedLocalSections.flatMap((section) =>
+        section.comments.map((comment) => comment.key)
+      )
+    );
+    saveLocalComments(
+      window.localStorage,
+      localCommentsScope,
+      loadLocalComments(window.localStorage, localCommentsScope).filter(
+        (entry) => !outdatedKeys.has(entry.key)
+      )
+    );
+    setOutdatedLocalSections([]);
   });
 
   useEffect(() => {
@@ -1162,8 +1222,13 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             diffStats={diffStats}
             groupStats={groupStats}
             mobileOverlayOpen={fileTreeOverlayOpen}
+            onClearOutdatedComments={handleClearOutdatedComments}
             onCopyCommentsMarkdown={
               pullRef == null ? handleCopyCommentsMarkdown : undefined
+            }
+            onCopyOutdatedCommentsMarkdown={handleCopyOutdatedCommentsMarkdown}
+            outdatedCommentSections={
+              pullRef == null ? outdatedLocalSections : undefined
             }
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
