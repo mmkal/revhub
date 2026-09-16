@@ -1,46 +1,55 @@
 'use client';
 
 import { IconSymbolDiffstatFill } from '@pierre/icons';
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect } from 'react';
 
 import { StatItem } from './StatItem';
 import { StatusRow } from './StatusRow';
 import { Switch } from './Switch';
+import { excludedLineCount } from '@/lib/generatedFiles';
 import type {
   DiffsHubDiffStats as DiffsHubDiffStatsData,
+  DiffsHubGeneratedLineStats,
   DiffsHubGroupDiffStats,
 } from '@/lib/types';
 
 interface DiffsHubDiffStatsProps {
+  excludeComments: boolean;
+  excludeGenerated: boolean;
   expanded: boolean;
+  // Line totals of the repo's linguist-generated files in this diff. Null
+  // until the .gitattributes fetch and full item list settle; the "Exclude
+  // generated" toggle only shows when the diff actually touches any.
+  generatedStats?: DiffsHubGeneratedLineStats | null;
   groupStats?: readonly DiffsHubGroupDiffStats[];
+  onExcludeCommentsChange(checked: boolean): void;
+  onExcludeGeneratedChange(checked: boolean): void;
   onToggle(): void;
   stats: DiffsHubDiffStatsData | null;
   streaming: boolean;
 }
 
 export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
+  excludeComments,
+  excludeGenerated,
   expanded,
+  generatedStats,
   groupStats,
+  onExcludeCommentsChange,
+  onExcludeGeneratedChange,
   onToggle,
   stats,
   streaming,
 }: DiffsHubDiffStatsProps) {
-  // Subtracts heuristically-detected comment-only changed lines from the
-  // Additions/Deletions counts, for a rough sense of how much actual code
-  // complexity a diff adds. Presentation-only: nothing outside this panel
-  // changes. The preference persists across diffs and defaults to on until the
-  // user turns it off. Reading localStorage in the initializer is safe: this
-  // panel never renders on the server (it only shows once patch stats exist).
-  const [excludeComments, setExcludeComments] = useState(
-    () =>
-      typeof window === 'undefined' ||
-      window.localStorage.getItem(EXCLUDE_COMMENTS_STORAGE_KEY) !== 'false'
-  );
-  const handleExcludeCommentsChange = (checked: boolean) => {
-    setExcludeComments(checked);
-    window.localStorage.setItem(EXCLUDE_COMMENTS_STORAGE_KEY, String(checked));
-  };
+  // The exclusion toggles subtract heuristically-detected comment-only lines
+  // and linguist-generated files from the Additions/Deletions counts, for a
+  // rough sense of how much actual code complexity a diff adds. State lives
+  // in ReviewUI because the group tabs' +/- counts follow the same
+  // exclusions.
+  const generated =
+    generatedStats != null && generatedStats.fileCount > 0
+      ? generatedStats
+      : null;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F2') {
@@ -81,20 +90,28 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
           />
           <StatItem
             label="Additions"
-            value={
-              excludeComments
-                ? stats.addedLines - stats.commentAddedLines
-                : stats.addedLines
-            }
+            value={excludedLineCount({
+              totalLines: stats.addedLines,
+              commentLines: stats.commentAddedLines,
+              generated,
+              generatedLines: generated?.addedLines ?? 0,
+              generatedCommentLines: generated?.commentAddedLines ?? 0,
+              excludeComments,
+              excludeGenerated,
+            })}
             valueClassName="text-green-600 dark:text-green-400 font-semibold"
           />
           <StatItem
             label="Deletions"
-            value={
-              excludeComments
-                ? stats.deletedLines - stats.commentDeletedLines
-                : stats.deletedLines
-            }
+            value={excludedLineCount({
+              totalLines: stats.deletedLines,
+              commentLines: stats.commentDeletedLines,
+              generated,
+              generatedLines: generated?.deletedLines ?? 0,
+              generatedCommentLines: generated?.commentDeletedLines ?? 0,
+              excludeComments,
+              excludeGenerated,
+            })}
             valueClassName="text-red-600 dark:text-red-400 font-semibold"
           />
           <StatItem
@@ -111,6 +128,7 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
                 <GroupStatRow
                   key={group.name}
                   excludeComments={excludeComments}
+                  excludeGenerated={excludeGenerated && generated != null}
                   group={group}
                 />
               ))}
@@ -120,32 +138,58 @@ export const DiffsHubDiffStats = memo(function DiffsHubDiffStats({
             <span className="text-muted-foreground">Exclude comments</span>
             <Switch
               checked={excludeComments}
-              onCheckedChange={handleExcludeCommentsChange}
+              onCheckedChange={onExcludeCommentsChange}
             />
           </label>
+          {generated != null && (
+            <label
+              className="border-border/75 flex cursor-pointer items-center justify-between border-t py-1 pr-4 text-[12px] md:pr-0"
+              title={`${generated.fileCount} file${generated.fileCount === 1 ? '' : 's'} marked linguist-generated in .gitattributes`}
+            >
+              <span className="text-muted-foreground">Exclude generated</span>
+              <Switch
+                checked={excludeGenerated}
+                onCheckedChange={onExcludeGeneratedChange}
+              />
+            </label>
+          )}
         </div>
       )}
     </>
   );
 });
 
-const EXCLUDE_COMMENTS_STORAGE_KEY = 'diffshub:exclude-comment-stats';
 
 const GROUP_STAT_NUMBER_FORMATTER = new Intl.NumberFormat('en-US');
 
 function GroupStatRow({
   excludeComments,
+  excludeGenerated,
   group,
 }: {
   excludeComments: boolean;
+  excludeGenerated: boolean;
   group: DiffsHubGroupDiffStats;
 }) {
-  const addedLines = excludeComments
-    ? group.addedLines - group.commentAddedLines
-    : group.addedLines;
-  const deletedLines = excludeComments
-    ? group.deletedLines - group.commentDeletedLines
-    : group.deletedLines;
+  const generated = group.generated ?? null;
+  const addedLines = excludedLineCount({
+    totalLines: group.addedLines,
+    commentLines: group.commentAddedLines,
+    generated,
+    generatedLines: generated?.addedLines ?? 0,
+    generatedCommentLines: generated?.commentAddedLines ?? 0,
+    excludeComments,
+    excludeGenerated,
+  });
+  const deletedLines = excludedLineCount({
+    totalLines: group.deletedLines,
+    commentLines: group.commentDeletedLines,
+    generated,
+    generatedLines: generated?.deletedLines ?? 0,
+    generatedCommentLines: generated?.commentDeletedLines ?? 0,
+    excludeComments,
+    excludeGenerated,
+  });
   return (
     <div className="flex items-center justify-between gap-2 py-0.5 pr-4 text-[12px] md:pr-0">
       <div className="text-muted-foreground min-w-0 truncate pl-2">

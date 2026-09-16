@@ -140,6 +140,18 @@ export interface DiffsHubDiffStats {
   totalLinesOfCode: number;
 }
 
+// Changed-line totals for files marked linguist-generated in the repo's
+// .gitattributes, powering the "Exclude generated" toggle in the Diff Stats
+// panel. Comment-line counts within those files are tracked so the two
+// exclusion toggles compose without double-subtracting.
+export interface DiffsHubGeneratedLineStats {
+  addedLines: number;
+  commentAddedLines: number;
+  commentDeletedLines: number;
+  deletedLines: number;
+  fileCount: number;
+}
+
 // Per-group slice of the diff stats, shown in the Diff Stats panel when file
 // groups are active. Derived client-side from the grouped viewer items.
 export interface DiffsHubGroupDiffStats {
@@ -148,5 +160,8 @@ export interface DiffsHubGroupDiffStats {
   commentDeletedLines: number;
   deletedLines: number;
   fileCount: number;
+  // Present once the repo's .gitattributes has loaded and marks files
+  // generated; the group rows then honor the "Exclude generated" toggle.
+  generated?: DiffsHubGeneratedLineStats;
   name: string;
 }

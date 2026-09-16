@@ -48,6 +48,7 @@ import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 import type {
   DiffsHubDiffStats as DiffsHubDiffStatsData,
   DiffsHubFileTreeSource,
+  DiffsHubGeneratedLineStats,
   DiffsHubGroupDiffStats,
   DiffsHubSavedCommentEntry,
   DiffsHubSavedCommentItem,
@@ -62,6 +63,11 @@ interface DiffsHubSidebarProps {
   className?: string;
   commentSections: readonly DiffsHubSavedCommentItem[];
   diffStats: DiffsHubDiffStatsData | null;
+  excludeCommentStats: boolean;
+  excludeGeneratedStats: boolean;
+  generatedStats?: DiffsHubGeneratedLineStats | null;
+  onExcludeCommentStatsChange(checked: boolean): void;
+  onExcludeGeneratedStatsChange(checked: boolean): void;
   groupStats?: readonly DiffsHubGroupDiffStats[];
   mobileOverlayOpen?: boolean;
   onClearOutdatedComments?(): void;
@@ -83,7 +89,12 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   className,
   commentSections,
   diffStats,
+  excludeCommentStats,
+  excludeGeneratedStats,
+  generatedStats,
   groupStats,
+  onExcludeCommentStatsChange,
+  onExcludeGeneratedStatsChange,
   mobileOverlayOpen = false,
   onClearOutdatedComments,
   onCopyCommentsMarkdown,
@@ -323,8 +334,13 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
           </div>
         </div>
         <DiffsHubDiffStats
+          excludeComments={excludeCommentStats}
+          excludeGenerated={excludeGeneratedStats}
           expanded={activeStatusPanel === 'diffStats'}
+          generatedStats={generatedStats}
           groupStats={groupStats}
+          onExcludeCommentsChange={onExcludeCommentStatsChange}
+          onExcludeGeneratedChange={onExcludeGeneratedStatsChange}
           onToggle={() => toggleStatusPanel('diffStats')}
           stats={diffStats}
           streaming={streaming}

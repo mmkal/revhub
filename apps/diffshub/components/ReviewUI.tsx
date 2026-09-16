@@ -47,6 +47,11 @@ import {
   parseFileGroupsConfig,
   saveFileGroupsText,
 } from '@/lib/fileGroups';
+import {
+  computeGeneratedLineStats,
+  excludedLineCount,
+  parseGitattributesGeneratedMatcher,
+} from '@/lib/generatedFiles';
 import { groupDiffsHubData } from '@/lib/groupDiffsHubData';
 import { isDiffItem } from '@/lib/isDiffItem';
 import {
@@ -311,6 +316,52 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     viewerRef,
   });
 
+  // The repo's linguist-generated matcher (from its root .gitattributes at
+  // the diff's head ref), for the "Exclude generated" stat toggle. Null when
+  // absent, unfetchable, or still loading.
+  const [generatedMatcher, setGeneratedMatcher] = useState<
+    ((filePath: string) => boolean) | null
+  >(null);
+  useEffect(() => {
+    setGeneratedMatcher(null);
+    if (domain != null && domain !== '') {
+      return;
+    }
+    const source = getPatchContentSource(path);
+    if (source == null) {
+      return;
+    }
+    const controller = new AbortController();
+    async function loadGitattributes() {
+      try {
+        const params = new URLSearchParams({
+          owner: source!.owner,
+          repo: source!.repo,
+          ref: source!.ref,
+          path: '.gitattributes',
+        });
+        const response = await fetch(`/api/file?${params}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          return; // Most repos have none — nothing to exclude.
+        }
+        const text = await response.text();
+        if (!controller.signal.aborted) {
+          setGeneratedMatcher(() => parseGitattributesGeneratedMatcher(text));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.warn('Failed to load .gitattributes', error);
+        }
+      }
+    }
+    void loadGitattributes();
+    return () => {
+      controller.abort();
+    };
+  }, [domain, path]);
+
   // "Expand unchanged lines": only offered when the diff came straight from
   // github.com and the patch path maps to a fetchable git ref. Passing
   // undefined keeps the expand buttons hidden entirely.
@@ -472,6 +523,50 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     treeSource,
   ]);
 
+  // The two stat-exclusion preferences live here (not in the stats panel)
+  // because the group tabs' +/- counts honor them too. Persisted across
+  // diffs, defaulting to on. Reading localStorage in the initializer is safe:
+  // everything that renders these values is gated behind client-fetched
+  // state, so nothing reaches the SSR output.
+  const [excludeCommentStats, setExcludeCommentStats] = useState(
+    () =>
+      typeof window === 'undefined' ||
+      window.localStorage.getItem('diffshub:exclude-comment-stats') !== 'false'
+  );
+  const handleExcludeCommentStatsChange = useCallback((checked: boolean) => {
+    setExcludeCommentStats(checked);
+    window.localStorage.setItem(
+      'diffshub:exclude-comment-stats',
+      String(checked)
+    );
+  }, []);
+  const [excludeGeneratedStats, setExcludeGeneratedStats] = useState(
+    () =>
+      typeof window === 'undefined' ||
+      window.localStorage.getItem('diffshub:exclude-generated-stats') !==
+        'false'
+  );
+  const handleExcludeGeneratedStatsChange = useCallback((checked: boolean) => {
+    setExcludeGeneratedStats(checked);
+    window.localStorage.setItem(
+      'diffshub:exclude-generated-stats',
+      String(checked)
+    );
+  }, []);
+
+  // Generated-file exclusions only settle once the full item list is in
+  // state (initialItems trails the viewer during streaming), so the toggle
+  // appears when the load finishes rather than showing partial numbers.
+  const generatedStats = useMemo(() => {
+    if (generatedMatcher == null || loadState !== 'ready') {
+      return null;
+    }
+    return computeGeneratedLineStats(
+      initialItems.flatMap((item) => (isDiffItem(item) ? [item.fileDiff] : [])),
+      generatedMatcher
+    );
+  }, [generatedMatcher, initialItems, loadState]);
+
   const groupStats = useMemo(
     () =>
       groupedData?.groups.map((group) => ({
@@ -480,9 +575,18 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         commentDeletedLines: group.commentDeletedLines,
         deletedLines: group.deletedLines,
         fileCount: group.items.length,
+        generated:
+          generatedMatcher == null
+            ? undefined
+            : computeGeneratedLineStats(
+                group.items.flatMap((item) =>
+                  isDiffItem(item) ? [item.fileDiff] : []
+                ),
+                generatedMatcher
+              ),
         name: group.name,
       })),
-    [groupedData]
+    [generatedMatcher, groupedData]
   );
 
   // The tab row above the diffs: a "PR" tab holding the description plus one
@@ -497,18 +601,51 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     }
     if (groupedData != null) {
       for (const group of groupedData.groups) {
+        // Tab counts follow the same exclusions as the Diff Stats panel so
+        // the numbers agree everywhere.
+        const generated =
+          generatedMatcher == null
+            ? null
+            : computeGeneratedLineStats(
+                group.items.flatMap((item) =>
+                  isDiffItem(item) ? [item.fileDiff] : []
+                ),
+                generatedMatcher
+              );
         tabs.push({
           id: `group:${group.name}`,
           label: group.name,
-          addedLines: group.addedLines,
-          deletedLines: group.deletedLines,
+          addedLines: excludedLineCount({
+            totalLines: group.addedLines,
+            commentLines: group.commentAddedLines,
+            generated,
+            generatedLines: generated?.addedLines ?? 0,
+            generatedCommentLines: generated?.commentAddedLines ?? 0,
+            excludeComments: excludeCommentStats,
+            excludeGenerated: excludeGeneratedStats,
+          }),
+          deletedLines: excludedLineCount({
+            totalLines: group.deletedLines,
+            commentLines: group.commentDeletedLines,
+            generated,
+            generatedLines: generated?.deletedLines ?? 0,
+            generatedCommentLines: generated?.commentDeletedLines ?? 0,
+            excludeComments: excludeCommentStats,
+            excludeGenerated: excludeGeneratedStats,
+          }),
         });
       }
     } else if (pullInfo != null) {
       tabs.push({ id: 'diff', label: 'Files' });
     }
     return tabs;
-  }, [groupedData, pullInfo]);
+  }, [
+    excludeCommentStats,
+    excludeGeneratedStats,
+    generatedMatcher,
+    groupedData,
+    pullInfo,
+  ]);
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
   const defaultTabId =
     viewerTabs.find((tab) => tab.id !== 'pr')?.id || viewerTabs[0]?.id || null;
@@ -1220,7 +1357,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             className="[grid-area:viewer] md:[grid-area:tree]"
             commentSections={commentSections}
             diffStats={diffStats}
+            excludeCommentStats={excludeCommentStats}
+            excludeGeneratedStats={excludeGeneratedStats}
+            generatedStats={generatedStats}
             groupStats={groupStats}
+            onExcludeCommentStatsChange={handleExcludeCommentStatsChange}
+            onExcludeGeneratedStatsChange={handleExcludeGeneratedStatsChange}
             mobileOverlayOpen={fileTreeOverlayOpen}
             onClearOutdatedComments={handleClearOutdatedComments}
             onCopyCommentsMarkdown={
