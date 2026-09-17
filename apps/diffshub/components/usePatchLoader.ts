@@ -36,6 +36,10 @@ import {
   getStreamedPatchMetadata,
   streamGitPatchFiles,
 } from '@/lib/streamGitPatchFiles';
+import {
+  stripWhitespaceOnlyChanges,
+  type WhitespaceMode,
+} from '@/lib/whitespaceChanges';
 import type {
   CommentMetadata,
   DiffsHubCommentFileByItemId,
@@ -64,6 +68,9 @@ interface UsePatchLoaderOptions {
   // wrong diff.
   patchPath: string | null;
   viewerRef: RefObject<CodeViewHandle<CommentMetadata> | null>;
+  // Whitespace-only change handling, applied to the raw patch text before
+  // parsing (see stripWhitespaceOnlyChanges). Changing it reloads the diff.
+  whitespaceMode: WhitespaceMode;
 }
 
 interface UsePatchLoaderResult {
@@ -93,6 +100,7 @@ export function usePatchLoader({
   onLoadStart,
   patchPath,
   viewerRef,
+  whitespaceMode,
 }: UsePatchLoaderOptions): UsePatchLoaderResult {
   const [initialItems, setInitialItems] = useState<
     CodeViewItem<CommentMetadata>[]
@@ -266,7 +274,11 @@ export function usePatchLoader({
 
     async function loadPatch() {
       try {
-        const cacheKeyPrefix = encodeURIComponent(patchRequestKey);
+        const cacheKeyPrefix = encodeURIComponent(
+          whitespaceMode === 'show'
+            ? patchRequestKey
+            : `${patchRequestKey}#ws=${whitespaceMode}`
+        );
         async function commitFullPatch(patchContent: string) {
           if (!isCurrentRequest()) {
             return;
@@ -277,7 +289,10 @@ export function usePatchLoader({
           if (!isCurrentRequest()) {
             return;
           }
-          const loadedData = buildDiffsHubData(patchContent, patchRequestKey);
+          const loadedData = buildDiffsHubData(
+            stripWhitespaceOnlyChanges(patchContent, whitespaceMode),
+            patchRequestKey
+          );
           if (!isCurrentRequest()) {
             return;
           }
@@ -428,12 +443,16 @@ export function usePatchLoader({
 
           publishTreeSource();
         };
-        const appendStreamedFile = async (fileText: string) => {
+        const appendStreamedFile = async (rawFileText: string) => {
           if (!hasReceivedFirstStreamedFile) {
             hasReceivedFirstStreamedFile = true;
             console.timeEnd('--     first streamed file');
           }
 
+          const fileText = stripWhitespaceOnlyChanges(
+            rawFileText,
+            whitespaceMode
+          );
           const patchMetadata = getStreamedPatchMetadata(fileText);
           if (patchMetadata != null) {
             streamTreePathPrefix = getPatchTreePathPrefix(
@@ -539,6 +558,7 @@ export function usePatchLoader({
     patchPath,
     tryApplyLineHashTarget,
     viewerRef,
+    whitespaceMode,
   ]);
 
   useEffect(() => {

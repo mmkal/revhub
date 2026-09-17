@@ -71,6 +71,7 @@ import {
 } from '@/lib/partialDiffExpansion';
 import { type DiffSearchMatch, searchDiffItems } from '@/lib/searchDiffHunks';
 import { readSinceSha, writeSinceSha } from '@/lib/sinceParam';
+import type { WhitespaceMode } from '@/lib/whitespaceChanges';
 import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import {
   annotationSideToGitHubSide,
@@ -140,6 +141,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const [showBackgrounds, setShowBackgrounds] = useState(true);
   const [diffIndicators, setDiffIndicators] = useState<DiffIndicators>('bars');
   const [lineNumbers, setLineNumbers] = useState(true);
+  // Whitespace-only change handling: auto hides them for
+  // whitespace-insensitive languages, show/hide override globally. Feeds the
+  // patch loader, so flipping it refetches and re-parses the diff.
+  const [whitespaceMode, setWhitespaceMode] = useState<WhitespaceMode>('auto');
   // All theming state — color mode and the light/dark theme-name picks — lives
   // in the single @pierre/theming controller (the same instance the app-wide
   // ThemeProvider is bound to). Reading it here means picking Auto/Light/Dark
@@ -314,6 +319,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     onLoadStart: handlePatchLoadStart,
     patchPath,
     viewerRef,
+    whitespaceMode,
   });
 
   // The repo's linguist-generated matcher (from its root .gitattributes at
@@ -1344,6 +1350,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         setColorMode={setColorMode}
         setDarkThemeName={setDarkThemeName}
         setDiffIndicators={setDiffIndicators}
+        setWhitespaceMode={setWhitespaceMode}
+        whitespaceMode={whitespaceMode}
         setDiffStyle={setDiffStyle}
         setLightThemeName={setLightThemeName}
         setLineNumbers={setLineNumbers}

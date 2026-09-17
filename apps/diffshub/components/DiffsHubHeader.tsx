@@ -10,6 +10,7 @@ import {
   IconDiffSplit,
   IconDiffUnified,
   IconExpandAll,
+  IconEye,
   IconEyeSlash,
   IconFileTreeFill,
   IconGearFill,
@@ -48,6 +49,7 @@ import { docsThemeCatalog } from '@/components/themeCatalog';
 import { GitHubAuthButton } from '@/components/GitHubAuthButton';
 import { cn } from '@/lib/cn';
 import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
+import type { WhitespaceMode } from '@/lib/whitespaceChanges';
 import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 
 type LightThemeName = string;
@@ -87,7 +89,9 @@ interface HeaderProps {
   setLineNumbers: Dispatch<SetStateAction<boolean>>;
   setOverflow: Dispatch<SetStateAction<'wrap' | 'scroll'>>;
   setShowBackgrounds: Dispatch<SetStateAction<boolean>>;
+  setWhitespaceMode(mode: WhitespaceMode): void;
   showBackgrounds: boolean;
+  whitespaceMode: WhitespaceMode;
 }
 
 export const DiffsHubHeader = memo(function DiffsHubHeader({
@@ -121,7 +125,9 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   setLineNumbers,
   setOverflow,
   setShowBackgrounds,
+  setWhitespaceMode,
   showBackgrounds,
+  whitespaceMode,
 }: HeaderProps) {
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   // Only show the external-link button when the input still reflects the
@@ -340,6 +346,41 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
                       <IconSymbolDiffstat className="size-3" />
                     </ButtonGroupItem>
                     <ButtonGroupItem value="none" className="size-7 p-0">
+                      <IconEyeSlash className="size-3" />
+                    </ButtonGroupItem>
+                  </ButtonGroup>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="w-full px-2 focus:bg-transparent"
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  <span>Whitespace</span>
+                  <ButtonGroup
+                    className="ml-auto"
+                    value={whitespaceMode}
+                    onValueChange={(value) =>
+                      setWhitespaceMode(value as WhitespaceMode)
+                    }
+                  >
+                    <ButtonGroupItem
+                      value="auto"
+                      className="size-7 p-0"
+                      title="Auto: hide whitespace-only changes for whitespace-insensitive languages"
+                    >
+                      <IconColorAuto className="size-3" />
+                    </ButtonGroupItem>
+                    <ButtonGroupItem
+                      value="show"
+                      className="size-7 p-0"
+                      title="Show whitespace-only changes"
+                    >
+                      <IconEye className="size-3" />
+                    </ButtonGroupItem>
+                    <ButtonGroupItem
+                      value="hide"
+                      className="size-7 p-0"
+                      title="Hide whitespace-only changes"
+                    >
                       <IconEyeSlash className="size-3" />
                     </ButtonGroupItem>
                   </ButtonGroup>
