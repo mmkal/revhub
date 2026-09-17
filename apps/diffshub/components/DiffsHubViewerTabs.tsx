@@ -16,6 +16,7 @@ import {
 } from '@/components/DropdownMenu';
 import { cn } from '@/lib/cn';
 import type {
+  CommitTimelineEntry,
   PullRequestInfo,
   PullTimelineEntry,
 } from '@/lib/githubReviewComments';
@@ -33,6 +34,9 @@ export interface ViewerTab {
 
 interface DiffsHubViewerTabsProps {
   activeTabId: string;
+  // Newest-first commits shown in the Commits tab (compare views) and below
+  // the PR description (pull views). Each row expands to the full message.
+  commits: readonly CommitTimelineEntry[];
   onSelectTab(id: string): void;
   onSinceChange(sha: string | null): void;
   // Null for non-PR diffs (no PR tab, no since-picker), where the row holds
@@ -54,6 +58,7 @@ interface DiffsHubViewerTabsProps {
 // indicator that a partial diff is showing.
 export function DiffsHubViewerTabs({
   activeTabId,
+  commits,
   onSelectTab,
   onSinceChange,
   pull,
@@ -91,10 +96,12 @@ export function DiffsHubViewerTabs({
   }, [sinceSha, timeline]);
 
   const prTabActive = activeTabId === 'pr' && pull != null;
+  const commitsTabActive = activeTabId === 'commits';
+  const panelActive = prTabActive || commitsTabActive;
 
   return (
     <section
-      className={cn('flex min-h-0 flex-col', prTabActive ? 'flex-1' : 'shrink-0')}
+      className={cn('flex min-h-0 flex-col', panelActive ? 'flex-1' : 'shrink-0')}
     >
       <div
         className={cn(
@@ -256,7 +263,7 @@ export function DiffsHubViewerTabs({
           </div>
         )}
       </div>
-      {prTabActive && (
+      {panelActive && (
         <div
           className={cn(
             'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3',
@@ -264,17 +271,106 @@ export function DiffsHubViewerTabs({
           )}
           style={barStyle}
         >
-          <h1 className="mb-2 text-lg font-semibold">{pull.title}</h1>
-          {pull.body.trim() === '' ? (
-            <p className="text-sm italic opacity-60">
-              No description provided.
-            </p>
-          ) : (
-            <CommentMarkdown>{pull.body}</CommentMarkdown>
+          {prTabActive && (
+            <>
+              <h1 className="mb-2 text-lg font-semibold">{pull.title}</h1>
+              {pull.body.trim() === '' ? (
+                <p className="text-sm italic opacity-60">
+                  No description provided.
+                </p>
+              ) : (
+                <CommentMarkdown>{pull.body}</CommentMarkdown>
+              )}
+            </>
+          )}
+          {commits.length > 0 && (
+            <div className={cn(prTabActive && 'mt-6')}>
+              {prTabActive && (
+                <h2 className="mb-1 text-sm font-semibold opacity-70">
+                  Commits
+                </h2>
+              )}
+              <CommitsList commits={commits} />
+            </div>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+// Newest-first commit rows: short hash, headline, relative time. Rows with a
+// message body expand on click (native <details>) to the rest of the message
+// rendered as markdown.
+function CommitsList({
+  commits,
+}: {
+  commits: readonly CommitTimelineEntry[];
+}) {
+  return (
+    <div className="border-border/75 divide-border/75 max-w-[900px] divide-y rounded-md border">
+      {commits.map((commit) => {
+        const body = commit.message
+          .split('\n')
+          .slice(1)
+          .join('\n')
+          .trim();
+        const row = (
+          <>
+            <span className="shrink-0 font-mono text-xs opacity-60">
+              {commit.sha.slice(0, 7)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {commit.subject}
+            </span>
+            {commit.isMerge && (
+              <span className="shrink-0 rounded-full bg-yellow-500/15 px-1.5 text-[10px] text-yellow-700 dark:text-yellow-300">
+                merge
+              </span>
+            )}
+            {commit.author.avatarUrl !== '' && (
+              <img
+                src={commit.author.avatarUrl}
+                alt={commit.author.login}
+                title={commit.author.login}
+                className="size-4 shrink-0 rounded-full"
+              />
+            )}
+            <span
+              className="shrink-0 text-xs whitespace-nowrap opacity-60"
+              title={new Date(commit.date).toLocaleString()}
+            >
+              {formatRelativeDate(commit.date)}
+            </span>
+          </>
+        );
+        if (body === '') {
+          return (
+            <div
+              key={commit.sha}
+              className="flex items-center gap-2 px-3 py-2"
+            >
+              <span aria-hidden className="size-3 shrink-0" />
+              {row}
+            </div>
+          );
+        }
+        return (
+          <details key={commit.sha} className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-[color-mix(in_srgb,currentColor_5%,transparent)] [&::-webkit-details-marker]:hidden">
+              <IconChevronSm
+                aria-hidden
+                className="size-3 shrink-0 -rotate-90 opacity-50 transition-transform group-open:rotate-0"
+              />
+              {row}
+            </summary>
+            <div className="border-border/50 ml-8 border-l py-2 pr-3 pl-3 text-sm">
+              <CommentMarkdown>{body}</CommentMarkdown>
+            </div>
+          </details>
+        );
+      })}
+    </div>
   );
 }
 

@@ -76,6 +76,8 @@ import { getTopVisibleItemId } from '@/lib/topVisibleItemId';
 import {
   annotationSideToGitHubSide,
   deleteReviewComment,
+  type CommitTimelineEntry,
+  getCompareCommits,
   getConfig,
   getComments,
   getMe,
@@ -200,6 +202,54 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<CodeViewHandle<CommentMetadata> | null>(null);
   const pullRef = useMemo(() => parseGitHubPullRef(path), [path]);
+  // For /owner/repo/compare/<basehead> routes: the pieces needed to list the
+  // compared commits. GitHub's shorthand compare/<branch> means
+  // default-branch...branch, which the API accepts as HEAD...branch.
+  const compareRef = useMemo(() => {
+    if (domain != null && domain !== '') {
+      return null;
+    }
+    const match = /^\/([^/]+)\/([^/]+)\/compare\/(.+?)(?:\.(?:diff|patch))?$/.exec(
+      path
+    );
+    if (match == null) {
+      return null;
+    }
+    const rest = match[3]!;
+    return {
+      owner: match[1]!,
+      repo: match[2]!,
+      basehead: rest.includes('..') ? rest : `HEAD...${rest}`,
+    };
+  }, [domain, path]);
+  const [compareCommits, setCompareCommits] = useState<CommitTimelineEntry[]>(
+    []
+  );
+  useEffect(() => {
+    setCompareCommits([]);
+    if (compareRef == null) {
+      return;
+    }
+    const currentCompareRef = compareRef;
+    let canceled = false;
+    async function loadCompareCommits() {
+      try {
+        const response = await getCompareCommits(currentCompareRef);
+        if (!canceled) {
+          setCompareCommits(response.commits);
+          if (response.commits.length === 0 && response.warning) {
+            console.warn(response.warning);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to load compare commits', error);
+      }
+    }
+    void loadCompareCommits();
+    return () => {
+      canceled = true;
+    };
+  }, [compareRef]);
   // PR metadata (title/body/head sha) and the commit+review timeline behind
   // the "diff since…" picker. `pullInfoSettled` distinguishes "still loading"
   // from "unavailable" so a `?since=` view can wait for the head sha without
@@ -600,10 +650,23 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   // flip back to). The user's pick survives tab-list changes (e.g. streaming
   // ungrouped -> grouped) when the same id still exists, and otherwise falls
   // back to the first diff tab — so the description never starts open.
+  // The commits shown in the Commits tab / below the PR body: the PR's
+  // timeline commits (which carry full messages) or the compare range's.
+  const commitEntries = useMemo<CommitTimelineEntry[]>(
+    () =>
+      pullRef != null
+        ? pullTimeline.filter((entry) => entry.kind === 'commit')
+        : compareCommits,
+    [compareCommits, pullRef, pullTimeline]
+  );
+
   const viewerTabs = useMemo(() => {
     const tabs: ViewerTab[] = [];
     if (pullInfo != null) {
       tabs.push({ id: 'pr', label: 'PR' });
+    }
+    if (pullInfo == null && compareCommits.length > 0) {
+      tabs.push({ id: 'commits', label: 'Commits' });
     }
     if (groupedData != null) {
       for (const group of groupedData.groups) {
@@ -641,11 +704,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           }),
         });
       }
-    } else if (pullInfo != null) {
+    } else if (pullInfo != null || compareCommits.length > 0) {
       tabs.push({ id: 'diff', label: 'Files' });
     }
     return tabs;
   }, [
+    compareCommits,
     excludeCommentStats,
     excludeGeneratedStats,
     generatedMatcher,
@@ -663,6 +727,9 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       ? activeTabId.slice('group:'.length)
       : null;
   const prTabActive = activeTabId === 'pr';
+  // Tabs that replace the diff viewers with a full-height panel (the PR
+  // description, the compare commits list).
+  const overlayTabActive = prTabActive || activeTabId === 'commits';
   const handleActivateGroup = useCallback((name: string) => {
     setSelectedTabId(`group:${name}`);
   }, []);
@@ -672,7 +739,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   // dispatcher then re-routes to the owning group's tab itself.
   const scrollWithDiffVisible = useCallback(
     (scroll: () => void) => {
-      if (!prTabActive) {
+      if (!overlayTabActive) {
         scroll();
         return;
       }
@@ -681,7 +748,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         window.requestAnimationFrame(scroll);
       });
     },
-    [defaultTabId, prTabActive]
+    [defaultTabId, overlayTabActive]
   );
 
   // Browser-style find over hunk lines. Native Cmd+F only sees rendered
@@ -1392,6 +1459,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             {viewerTabs.length > 0 && activeTabId != null && (
               <DiffsHubViewerTabs
                 activeTabId={activeTabId}
+                commits={commitEntries}
                 pull={pullInfo}
                 searchMatchCountsByTabId={searchMatchCountsByTabId}
                 sinceSha={sinceSha || null}
@@ -1404,7 +1472,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             {groupedData == null ? (
               <DiffsHubViewer
                 key={viewerKey}
-                className={prTabActive ? 'hidden' : 'min-h-0 flex-1'}
+                className={overlayTabActive ? 'hidden' : 'min-h-0 flex-1'}
               diffStyle={diffStyle}
               overflow={overflow}
               showBackgrounds={showBackgrounds}
@@ -1436,7 +1504,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           ) : (
             <DiffsHubGroupedViewer
               key={`${viewerKey}:${fileGroupsText}`}
-              className={prTabActive ? 'hidden' : 'min-h-0 flex-1'}
+              className={overlayTabActive ? 'hidden' : 'min-h-0 flex-1'}
               activeGroupName={activeGroupName}
               onActivateGroup={handleActivateGroup}
               diffStyle={diffStyle}

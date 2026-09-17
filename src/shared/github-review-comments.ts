@@ -350,15 +350,19 @@ export type GitHubPullReview = {
   user: GitHubUser | null;
 };
 
+export type CommitTimelineEntry = {
+  kind: "commit";
+  sha: string;
+  subject: string;
+  // Full commit message (subject included), for the expandable commits list.
+  message: string;
+  author: SessionUser;
+  date: string;
+  isMerge: boolean;
+};
+
 export type PullTimelineEntry =
-  | {
-      kind: "commit";
-      sha: string;
-      subject: string;
-      author: SessionUser;
-      date: string;
-      isMerge: boolean;
-    }
+  | CommitTimelineEntry
   | {
       kind: "review";
       id: number;
@@ -376,14 +380,7 @@ export function normalizePullTimeline(
 ): PullTimelineEntry[] {
   const entries: PullTimelineEntry[] = [];
   for (const commit of commits) {
-    entries.push({
-      kind: "commit",
-      sha: commit.sha,
-      subject: commit.commit.message.split("\n")[0] || "",
-      author: normalizeUser(commit.author),
-      date: commit.commit.committer?.date || commit.commit.author?.date || "",
-      isMerge: commit.parents.length > 1,
-    });
+    entries.push(normalizeCommitEntry(commit));
   }
   for (const review of reviews) {
     if (review.state === "PENDING" || !review.commit_id || !review.submitted_at) {
@@ -399,4 +396,26 @@ export function normalizePullTimeline(
     });
   }
   return entries.sort((left, right) => right.date.localeCompare(left.date));
+}
+
+export function normalizeCommitEntry(
+  commit: GitHubPullCommit,
+): CommitTimelineEntry {
+  return {
+    kind: "commit",
+    sha: commit.sha,
+    subject: commit.commit.message.split("\n")[0] || "",
+    message: commit.commit.message,
+    author: normalizeUser(commit.author),
+    date: commit.commit.committer?.date || commit.commit.author?.date || "",
+    isMerge: commit.parents.length > 1,
+  };
+}
+
+// The compare API returns commits oldest-first; the commits list shows
+// newest-first like the PR timeline.
+export function normalizeCompareCommits(
+  commits: GitHubPullCommit[],
+): CommitTimelineEntry[] {
+  return commits.map(normalizeCommitEntry).reverse();
 }
