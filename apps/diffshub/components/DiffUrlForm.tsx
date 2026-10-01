@@ -19,6 +19,10 @@ import { getPatchViewerHref } from '@/lib/getPatchViewerHref';
 
 interface DiffUrlFormProps {
   className?: string;
+  // When set, the input shows this friendly label (e.g. the PR title)
+  // instead of the raw URL while unfocused and unedited — like a browser
+  // address bar. Focusing reveals the real URL for editing.
+  displayLabel?: string;
   // When provided, the input restores to this value on blur or Escape. Also
   // controls the clear-button visibility: with an initialUrl set, the clear
   // button only shows when the input matches the committed URL or has an error
@@ -41,6 +45,7 @@ interface DiffUrlFormProps {
 // escape/blur restore behavior.
 export function DiffUrlForm({
   className,
+  displayLabel,
   initialUrl = '',
   inputClassName,
   onUrlChange,
@@ -62,6 +67,9 @@ export function DiffUrlForm({
   // Prevents the onBlur restore from firing when blur is caused by Enter.
   const isSubmittingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  const showLabel =
+    displayLabel != null && !focused && url === initialUrl;
 
   useEffect(() => {
     setURL(initialUrl);
@@ -134,13 +142,18 @@ export function DiffUrlForm({
           inputClassName
         )}
         enterKeyHint="go"
-        value={url}
-        type="url"
+        value={showLabel ? displayLabel : url}
+        // The friendly label isn't a URL; type="url" styling/validation only
+        // applies while the real value shows.
+        type={showLabel ? 'text' : 'url'}
+        title={showLabel ? url : undefined}
+        onFocus={() => setFocused(true)}
         onChange={({ currentTarget }) => {
           setURL(currentTarget.value);
           if (validationError) setValidationError(null);
         }}
         onBlur={() => {
+          setFocused(false);
           if (isSubmittingRef.current) return;
           // Only restore the committed URL when the field is empty — if the
           // user typed something and clicked away, keep their draft.

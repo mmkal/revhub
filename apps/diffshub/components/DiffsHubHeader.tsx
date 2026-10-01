@@ -70,6 +70,14 @@ interface HeaderProps {
   fileTreeOverlayOpen: boolean;
   initialUrl: string;
   lightThemeName: LightThemeName;
+  // The friendly label (PR title) shown in the URL input while unfocused.
+  urlDisplayLabel?: string;
+  // 'github' posts comments as PR review comments; 'local' keeps them in
+  // this browser only, as on compare views. The row only renders when
+  // showCommentsMode is set (signed in, on a PR).
+  commentsMode: 'github' | 'local';
+  setCommentsMode(mode: 'github' | 'local'): void;
+  showCommentsMode: boolean;
   lineNumbers: boolean;
   overflow: 'wrap' | 'scroll';
   searchCurrentMatchIndex: number;
@@ -107,6 +115,10 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   initialUrl,
   lightThemeName,
   lineNumbers,
+  urlDisplayLabel,
+  commentsMode,
+  setCommentsMode,
+  showCommentsMode,
   overflow,
   searchCurrentMatchIndex,
   searchMatchCount,
@@ -164,6 +176,7 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
       </Link>
       <DiffUrlForm
         className="order-last md:order-none md:mr-auto"
+        displayLabel={urlDisplayLabel}
         initialUrl={initialUrl}
         onUrlChange={setCurrentUrl}
         placeholder="https://github.com/org/repo/123"
@@ -385,6 +398,36 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
                     </ButtonGroupItem>
                   </ButtonGroup>
                 </DropdownMenuItem>
+                {showCommentsMode && (
+                  <DropdownMenuItem
+                    className="w-full px-2 focus:bg-transparent"
+                    onSelect={(e) => e.preventDefault()}
+                  >
+                    <span>Comments</span>
+                    <ButtonGroup
+                      className="ml-auto"
+                      value={commentsMode}
+                      onValueChange={(value) =>
+                        setCommentsMode(value as 'github' | 'local')
+                      }
+                    >
+                      <ButtonGroupItem
+                        value="local"
+                        className="h-7 px-2 text-xs"
+                        title="Keep comments in this browser only (like compare views)"
+                      >
+                        Local
+                      </ButtonGroupItem>
+                      <ButtonGroupItem
+                        value="github"
+                        className="h-7 px-2 text-xs"
+                        title="Post comments to the pull request on GitHub"
+                      >
+                        GitHub
+                      </ButtonGroupItem>
+                    </ButtonGroup>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
             <GitHubAuthButton />

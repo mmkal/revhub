@@ -881,6 +881,24 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     jumpToSearchMatch(searchMatches[previous]);
   }, [jumpToSearchMatch, searchMatchIndex, searchMatches]);
   const [githubComments, setGitHubComments] = useState<ReviewComment[]>([]);
+  // Where PR comments go: 'github' posts real review comments, 'local' keeps
+  // them browser-only exactly like compare views. Persisted; the switch only
+  // shows when signed in on a PR, but a stored 'local' pick is honored
+  // regardless so comments never silently change destination.
+  const [commentsMode, setCommentsMode] = useState<'github' | 'local'>(
+    () =>
+      (typeof window !== 'undefined' &&
+      window.localStorage.getItem('diffshub:comments-mode') === 'local'
+        ? 'local'
+        : 'github')
+  );
+  const handleCommentsModeChange = useCallback(
+    (mode: 'github' | 'local') => {
+      setCommentsMode(mode);
+      window.localStorage.setItem('diffshub:comments-mode', mode);
+    },
+    []
+  );
   // Local comments whose file changed since they were written (or left the
   // diff entirely). Shown collapsed at the bottom of the Comments sidebar.
   const [outdatedLocalSections, setOutdatedLocalSections] = useState<
@@ -945,9 +963,25 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     };
   }, [pullRef]);
 
+  // True when comments live in localStorage: every non-PR diff, plus PRs
+  // with the Comments setting on Local.
+  const useLocalComments = pullRef == null || commentsMode === 'local';
+
   useEffect(() => {
     const viewer = viewerRef.current;
     if (pullRef == null || viewer == null || commentFileByItemId == null) {
+      return;
+    }
+
+    if (useLocalComments) {
+      // Local mode on a PR: strip any previously-applied GitHub annotations
+      // (the local effect below owns the sidebar sections).
+      applyGitHubReviewComments({
+        commentFileByItemId,
+        comments: [],
+        sides: ['LEFT', 'RIGHT'],
+        viewer,
+      });
       return;
     }
 
@@ -965,6 +999,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     pullRef,
     setCommentSections,
     sinceSha,
+    useLocalComments,
     viewerKey,
     viewerReadyVersion,
   ]);
@@ -980,7 +1015,20 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   // Re-applying mid-save raced that swap and duplicated the annotation.
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (pullRef != null || viewer == null || commentFileByItemId == null) {
+    if (viewer == null || commentFileByItemId == null) {
+      return;
+    }
+    if (!useLocalComments) {
+      // Back on GitHub mode: strip local annotations; the GitHub effect owns
+      // the sidebar sections.
+      applyLocalComments({
+        author: '',
+        avatarUrl: null,
+        commentFileByItemId,
+        comments: [],
+        viewer,
+      });
+      setOutdatedLocalSections([]);
       return;
     }
 
@@ -997,8 +1045,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     commentFileByItemId,
     currentUser,
     localCommentsScope,
-    pullRef,
     setCommentSections,
+    useLocalComments,
     viewerKey,
     viewerReadyVersion,
   ]);
@@ -1225,7 +1273,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   );
 
   let localCommentCount = 0;
-  if (pullRef == null) {
+  if (useLocalComments) {
     for (const section of commentSections) {
       localCommentCount += section.comments.length;
     }
@@ -1416,8 +1464,16 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         onToggleFileTreeOverlay={handleToggleFileTreeOverlay}
         setColorMode={setColorMode}
         setDarkThemeName={setDarkThemeName}
+        commentsMode={commentsMode}
+        setCommentsMode={handleCommentsModeChange}
+        showCommentsMode={currentUser != null && pullRef != null}
         setDiffIndicators={setDiffIndicators}
         setWhitespaceMode={setWhitespaceMode}
+        urlDisplayLabel={
+          pullInfo == null
+            ? undefined
+            : `${pullInfo.title} (#${pullInfo.number})`
+        }
         whitespaceMode={whitespaceMode}
         setDiffStyle={setDiffStyle}
         setLightThemeName={setLightThemeName}
@@ -1441,11 +1497,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             mobileOverlayOpen={fileTreeOverlayOpen}
             onClearOutdatedComments={handleClearOutdatedComments}
             onCopyCommentsMarkdown={
-              pullRef == null ? handleCopyCommentsMarkdown : undefined
+              useLocalComments ? handleCopyCommentsMarkdown : undefined
             }
             onCopyOutdatedCommentsMarkdown={handleCopyOutdatedCommentsMarkdown}
             outdatedCommentSections={
-              pullRef == null ? outdatedLocalSections : undefined
+              useLocalComments ? outdatedLocalSections : undefined
             }
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
@@ -1486,12 +1542,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}
               onDeleteSavedComment={
-                pullRef == null
+                useLocalComments
                   ? handleDeleteLocalComment
                   : handleDeleteGitHubSavedComment
               }
               onSaveDraftComment={
-                pullRef == null
+                useLocalComments
                   ? handleSaveLocalDraftComment
                   : handleSaveGitHubDraftComment
               }
@@ -1520,12 +1576,12 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               onCommentDeleted={handleCommentDeleted}
               onCommentSaved={handleCommentSaved}
               onDeleteSavedComment={
-                pullRef == null
+                useLocalComments
                   ? handleDeleteLocalComment
                   : handleDeleteGitHubSavedComment
               }
               onSaveDraftComment={
-                pullRef == null
+                useLocalComments
                   ? handleSaveLocalDraftComment
                   : handleSaveGitHubDraftComment
               }
