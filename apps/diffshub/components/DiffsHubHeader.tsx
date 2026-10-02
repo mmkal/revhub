@@ -49,6 +49,7 @@ import { docsThemeCatalog } from '@/components/themeCatalog';
 import { GitHubAuthButton } from '@/components/GitHubAuthButton';
 import { cn } from '@/lib/cn';
 import { diffshubChromeMapping } from '@/lib/theme/diffshubChromeMapping';
+import type { MechanicalMode } from '@/lib/mechanicalChanges';
 import type { WhitespaceMode } from '@/lib/whitespaceChanges';
 import { getDropdownThemeStyle } from '@/lib/theme/dropdownChromeStyle';
 
@@ -98,6 +99,8 @@ interface HeaderProps {
   setOverflow: Dispatch<SetStateAction<'wrap' | 'scroll'>>;
   setShowBackgrounds: Dispatch<SetStateAction<boolean>>;
   setWhitespaceMode(mode: WhitespaceMode): void;
+  mechanicalMode: MechanicalMode;
+  setMechanicalMode(mode: MechanicalMode): void;
   showBackgrounds: boolean;
   whitespaceMode: WhitespaceMode;
 }
@@ -138,6 +141,8 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   setOverflow,
   setShowBackgrounds,
   setWhitespaceMode,
+  mechanicalMode,
+  setMechanicalMode,
   showBackgrounds,
   whitespaceMode,
 }: HeaderProps) {
@@ -393,6 +398,34 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
                       value="hide"
                       className="size-7 p-0"
                       title="Hide whitespace-only changes"
+                    >
+                      <IconEyeSlash className="size-3" />
+                    </ButtonGroupItem>
+                  </ButtonGroup>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="w-full px-2 focus:bg-transparent"
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  <span>Mechanical</span>
+                  <ButtonGroup
+                    className="ml-auto"
+                    value={mechanicalMode}
+                    onValueChange={(value) =>
+                      setMechanicalMode(value as MechanicalMode)
+                    }
+                  >
+                    <ButtonGroupItem
+                      value="show"
+                      className="size-7 p-0"
+                      title="Show mechanical changes"
+                    >
+                      <IconEye className="size-3" />
+                    </ButtonGroupItem>
+                    <ButtonGroupItem
+                      value="hide"
+                      className="size-7 p-0"
+                      title="Hide mechanical changes: renames, path-string swaps, comment edits, markdown, and files with nothing else"
                     >
                       <IconEyeSlash className="size-3" />
                     </ButtonGroupItem>

@@ -37,6 +37,10 @@ import {
   streamGitPatchFiles,
 } from '@/lib/streamGitPatchFiles';
 import {
+  type MechanicalMode,
+  stripMechanicalChanges,
+} from '@/lib/mechanicalChanges';
+import {
   stripWhitespaceOnlyChanges,
   type WhitespaceMode,
 } from '@/lib/whitespaceChanges';
@@ -60,6 +64,10 @@ const GENERIC_PATCH_LOAD_ERROR_MESSAGE =
 interface UsePatchLoaderOptions {
   collapseMode: 'expanded' | 'collapsed';
   domain?: string;
+  // Mechanical change handling (renames, path swaps, comment edits,
+  // markdown), applied after the whitespace pass. Files left with nothing to
+  // show are dropped from the patch. Changing it reloads the diff.
+  mechanicalMode: MechanicalMode;
   onLoadStart(): void;
   // The GitHub-relative path whose patch to fetch. Usually the route path, but
   // "diff since commit" swaps in a compare/ path while the route stays on the
@@ -97,6 +105,7 @@ interface UsePatchLoaderResult {
 export function usePatchLoader({
   collapseMode,
   domain,
+  mechanicalMode,
   onLoadStart,
   patchPath,
   viewerRef,
@@ -275,10 +284,13 @@ export function usePatchLoader({
     async function loadPatch() {
       try {
         const cacheKeyPrefix = encodeURIComponent(
-          whitespaceMode === 'show'
-            ? patchRequestKey
-            : `${patchRequestKey}#ws=${whitespaceMode}`
+          `${patchRequestKey}#ws=${whitespaceMode}#mech=${mechanicalMode}`
         );
+        const rewritePatchText = (text: string) =>
+          stripMechanicalChanges(
+            stripWhitespaceOnlyChanges(text, whitespaceMode),
+            mechanicalMode
+          );
         async function commitFullPatch(patchContent: string) {
           if (!isCurrentRequest()) {
             return;
@@ -290,7 +302,7 @@ export function usePatchLoader({
             return;
           }
           const loadedData = buildDiffsHubData(
-            stripWhitespaceOnlyChanges(patchContent, whitespaceMode),
+            rewritePatchText(patchContent),
             patchRequestKey
           );
           if (!isCurrentRequest()) {
@@ -449,10 +461,12 @@ export function usePatchLoader({
             console.timeEnd('--     first streamed file');
           }
 
-          const fileText = stripWhitespaceOnlyChanges(
-            rawFileText,
-            whitespaceMode
-          );
+          const fileText = rewritePatchText(rawFileText);
+          if (fileText === '') {
+            // The mechanical pass dropped this file (pure rename, markdown,
+            // or nothing but mechanical hunks).
+            return;
+          }
           const patchMetadata = getStreamedPatchMetadata(fileText);
           if (patchMetadata != null) {
             streamTreePathPrefix = getPatchTreePathPrefix(
@@ -554,6 +568,7 @@ export function usePatchLoader({
   }, [
     domain,
     loadAttempt,
+    mechanicalMode,
     onLoadStart,
     patchPath,
     tryApplyLineHashTarget,
