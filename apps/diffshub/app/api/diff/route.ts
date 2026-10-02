@@ -1,8 +1,18 @@
 import { type NextRequest } from 'next/server';
 
+import { readGitHubSession } from '@/lib/server/session';
+
 const CACHE_CONTROL = 'no-store';
 const EMPTY_PATCH_MESSAGE = 'GitHub returned an empty diff.';
 const GITHUB_HOST = 'github.com';
+const GITHUB_API_HOST = 'api.github.com';
+const GITHUB_API_DIFF_ACCEPT = 'application/vnd.github.diff';
+// github.com's `.diff` URLs ignore auth, so private repositories 404 there
+// even for a signed-in user. The REST API serves the same diff for pulls,
+// compares and commits when asked with the diff media type, but refuses
+// large ones (300+ files), so it is only a fallback.
+const GITHUB_API_DIFF_PATH_PATTERN =
+  /^\/([^/]+)\/([^/]+)\/(pull|compare|commit)\/(.+)$/;
 const GITHUB_RAW_DIFF_HOST = 'patch-diff.githubusercontent.com';
 const NON_DIFF_RESPONSE_MESSAGE = 'GitHub did not return a diff for this URL.';
 const NON_WHITESPACE_PATTERN = /\S/;
@@ -40,7 +50,15 @@ const HIDDEN_PATCH_DOMAIN_RULES = [
 
 interface ResolvedPatchRequest {
   patchURL: string;
+  // The REST API URL serving the same diff, tried with the signed-in user's
+  // token when the anonymous github.com fetch 404s (private repository).
+  apiPatchURL?: string;
   sourceURL?: string;
+}
+
+interface PatchFetchCandidate {
+  url: string;
+  headers: Record<string, string>;
 }
 
 // Validates the accepted path or URL, normalizes it to a raw diff URL, and
@@ -70,13 +88,29 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    return await createPatchStreamResponse(
-      patchRequest.patchURL,
-      request.signal,
+    const candidates: PatchFetchCandidate[] = [
       {
-        sourceURL: patchRequest.sourceURL ?? patchRequest.patchURL,
+        url: patchRequest.patchURL,
+        headers: { 'User-Agent': 'pierre-diffshub' },
+      },
+    ];
+    if (patchRequest.apiPatchURL != null) {
+      const session = await readGitHubSession(request);
+      if (session != null) {
+        candidates.push({
+          url: patchRequest.apiPatchURL,
+          headers: {
+            'User-Agent': 'pierre-diffshub',
+            Accept: GITHUB_API_DIFF_ACCEPT,
+            Authorization: `Bearer ${session.accessToken}`,
+          },
+        });
       }
-    );
+    }
+
+    return await createPatchStreamResponse(candidates, request.signal, {
+      sourceURL: patchRequest.sourceURL ?? patchRequest.patchURL,
+    });
   } catch (error) {
     return createTextResponse(
       error instanceof Error ? error.message : 'Unknown error',
@@ -147,7 +181,25 @@ function resolveGitHubPatchRequest(
   path: string
 ): ResolvedPatchRequest | undefined {
   const patchURL = resolveGitHubPath(path);
-  return patchURL == null ? undefined : { patchURL };
+  if (patchURL == null) {
+    return undefined;
+  }
+  return { patchURL, apiPatchURL: resolveGitHubApiPatchURL(path) };
+}
+
+// Maps /owner/repo/{pull,compare,commit}/… to the REST endpoint that serves
+// the same diff under the diff media type.
+function resolveGitHubApiPatchURL(path: string): string | undefined {
+  const match = GITHUB_API_DIFF_PATH_PATTERN.exec(
+    removeDiffExtension(normalizeGitHubPath(path))
+  );
+  if (match == null) {
+    return undefined;
+  }
+  const [, owner, repo, kind, rest] = match;
+  const segment =
+    kind === 'pull' ? 'pulls' : kind === 'commit' ? 'commits' : 'compare';
+  return `https://${GITHUB_API_HOST}/repos/${owner}/${repo}/${segment}/${rest}`;
 }
 
 function resolveDomainPatchURL(
@@ -268,7 +320,7 @@ function createPatchTextResponse(
 // GitHub HTML pages and redirects become small text errors instead of Next.js
 // error documents.
 async function createPatchStreamResponse(
-  patchURL: string,
+  candidates: PatchFetchCandidate[],
   requestSignal: AbortSignal,
   options: Omit<TextResponseOptions, 'status'>
 ): Promise<Response> {
@@ -276,14 +328,25 @@ async function createPatchStreamResponse(
   const abortUpstream = () => upstreamController.abort();
   requestSignal.addEventListener('abort', abortUpstream, { once: true });
 
-  let response: Response;
-  try {
-    response = await fetch(patchURL, {
-      cache: 'no-store',
-      headers: { 'User-Agent': 'pierre-diffshub' },
-      signal: upstreamController.signal,
-    });
-  } catch {
+  // Candidates are tried in order; a 404 moves on to the next (the API
+  // fallback for a private repository), any other outcome is final.
+  let response: Response | undefined;
+  for (const [index, candidate] of candidates.entries()) {
+    try {
+      response = await fetch(candidate.url, {
+        cache: 'no-store',
+        headers: candidate.headers,
+        signal: upstreamController.signal,
+      });
+    } catch {
+      requestSignal.removeEventListener('abort', abortUpstream);
+      return createTextResponse('Failed to fetch patch.', { status: 502 });
+    }
+    if (response.status !== 404 || index === candidates.length - 1) {
+      break;
+    }
+  }
+  if (response == null) {
     requestSignal.removeEventListener('abort', abortUpstream);
     return createTextResponse('Failed to fetch patch.', { status: 502 });
   }
@@ -291,14 +354,21 @@ async function createPatchStreamResponse(
   if (!response.ok) {
     const status = response.status >= 400 ? response.status : 502;
     requestSignal.removeEventListener('abort', abortUpstream);
+    const detail = await describeUpstreamError(response);
     return createTextResponse(
-      `Failed to fetch patch: ${response.status} ${response.statusText}`,
+      `Failed to fetch patch: ${response.status} ${response.statusText}${detail}`,
       { status }
     );
   }
 
   const contentType = response.headers.get('Content-Type');
-  if (contentType == null || !contentType.startsWith('text/plain')) {
+  if (
+    contentType == null ||
+    !(
+      contentType.startsWith('text/plain') ||
+      contentType.startsWith(GITHUB_API_DIFF_ACCEPT)
+    )
+  ) {
     requestSignal.removeEventListener('abort', abortUpstream);
     return createTextResponse(NON_DIFF_RESPONSE_MESSAGE, { status: 415 });
   }
@@ -331,6 +401,17 @@ async function createPatchStreamResponse(
   });
 
   return createTextResponse(stream, options);
+}
+
+// The REST API explains refusals ("the diff exceeded the maximum number of
+// files (300)") in a JSON body; surface that instead of a bare status.
+async function describeUpstreamError(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { message?: unknown };
+    return typeof data.message === 'string' ? ` — ${data.message}` : '';
+  } catch {
+    return '';
+  }
 }
 
 // Forwards each validated upstream diff chunk into the client stream.
