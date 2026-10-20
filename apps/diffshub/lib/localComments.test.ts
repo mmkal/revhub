@@ -21,7 +21,6 @@ test('local author label', () => {
 test('formats comments as agent-friendly markdown', () => {
   const fileDiff = processFile(EXAMPLE_PATCH, { isGitDiff: true })!;
   const markdown = formatLocalCommentsMarkdown({
-    title: 'iterate/iterate/compare/main...codex/foo',
     sections: [
       {
         itemId: 'greek.txt',
@@ -58,9 +57,7 @@ test('formats comments as agent-friendly markdown', () => {
     getFileDiff: () => fileDiff,
   });
 
-  expect(markdown).toBe(`Review comments for iterate/iterate/compare/main...codex/foo
-
-### greek.txt:3
+  expect(markdown).toBe(`### greek.txt:3
 > B2
 
 why B2 and not b2?
@@ -128,7 +125,6 @@ test('comments go outdated when their file version changes', () => {
 
 test('formatter falls back to the stored line text for outdated comments', () => {
   const markdown = formatLocalCommentsMarkdown({
-    title: 'o/r/compare/a...b (outdated)',
     sections: [
       {
         itemId: 'outdated:greek.txt',

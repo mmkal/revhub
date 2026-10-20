@@ -328,20 +328,19 @@ export function getDiffLineText(
 }
 
 interface FormatLocalCommentsMarkdownInput {
-  // What's being reviewed, e.g. "iterate/iterate/compare/main...codex/foo".
-  title: string;
   sections: readonly DiffsHubSavedCommentItem[];
   getFileDiff(itemId: string): FileDiffMetadata | undefined;
 }
 
 // Renders the review as agent-friendly markdown: `path:line` headings agents
 // can grep for, with the anchored line quoted so the comment survives drift.
+// No header naming the PR/compare: agents read that as "these comments are on
+// GitHub" and go looking for them there.
 export function formatLocalCommentsMarkdown({
-  title,
   sections,
   getFileDiff,
 }: FormatLocalCommentsMarkdownInput): string {
-  const parts: string[] = [`Review comments for ${title}`];
+  const parts: string[] = [];
   for (const section of sections) {
     const fileDiff = getFileDiff(section.itemId);
     for (const comment of section.comments) {

@@ -1285,7 +1285,6 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   }
   const buildLocalCommentsMarkdown = useStableCallback(() =>
     formatLocalCommentsMarkdown({
-      title: localCommentsScope.replace(/^\//, ''),
       sections: commentSections,
       getFileDiff: (itemId) => {
         const item = viewerRef.current?.getItem(itemId);
@@ -1307,13 +1306,14 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   });
 
   const handleCopyOutdatedCommentsMarkdown = useStableCallback(async () => {
-    const markdown = formatLocalCommentsMarkdown({
-      title: `${localCommentsScope.replace(/^\//, '')} (outdated: written against earlier file versions, line numbers may have shifted)`,
-      sections: outdatedLocalSections,
-      // Outdated item ids never resolve to viewer items; the stored
-      // lineText carries the quote instead.
-      getFileDiff: () => undefined,
-    });
+    const markdown =
+      'These comments were written against earlier file versions, so line numbers may have shifted.\n\n' +
+      formatLocalCommentsMarkdown({
+        sections: outdatedLocalSections,
+        // Outdated item ids never resolve to viewer items; the stored
+        // lineText carries the quote instead.
+        getFileDiff: () => undefined,
+      });
     let count = 0;
     for (const section of outdatedLocalSections) {
       count += section.comments.length;
