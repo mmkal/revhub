@@ -2,6 +2,7 @@ import { processFile, type SelectedLineRange } from '@pierre/diffs';
 import { expect, test } from 'vitest';
 
 import {
+  applyLocalComments,
   formatLocalCommentsMarkdown,
   formatSuggestionBlock,
   getCommentRangeText,
@@ -236,6 +237,57 @@ test('comments go outdated when their file version changes', () => {
   expect(localCommentMatchesFileDiff(comment({}), fileDiff)).toBe(true);
 });
 
+test('resolved comments leave the diff and the live list for their own section', () => {
+  const item = {
+    type: 'diff',
+    version: 0,
+    annotations: [],
+    fileDiff: processFile(EXAMPLE_PATCH, { isGitDiff: true })!,
+  };
+  const comment = (overrides: Partial<LocalComment>): LocalComment => ({
+    key: 'local-x',
+    path: 'greek.txt',
+    side: 'additions',
+    lineNumber: 3,
+    message: 'm',
+    range: { start: 3, side: 'additions', end: 3 },
+    createdAt: '2026-09-11T00:00:00.000Z',
+    ...overrides,
+  });
+
+  const applied = applyLocalComments({
+    author: 'mmkal (local)',
+    avatarUrl: null,
+    commentFileByItemId: new Map([
+      ['greek.txt', { fileOrder: 0, path: 'greek.txt' }],
+    ]),
+    comments: [
+      comment({ key: 'local-open', message: 'still open' }),
+      comment({
+        key: 'local-done',
+        message: 'fixed now',
+        lineText: 'B2',
+        resolvedAt: '2026-09-12T00:00:00.000Z',
+      }),
+    ],
+    viewer: fakeViewer({ 'greek.txt': item }),
+  });
+
+  expect(applied).toMatchObject({
+    sections: [{ comments: [{ key: 'local-open', message: 'still open' }] }],
+    outdatedSections: [],
+    resolvedSections: [
+      {
+        path: 'greek.txt',
+        comments: [{ key: 'local-done', message: 'fixed now', lineText: 'B2' }],
+      },
+    ],
+  });
+  expect(item.annotations).toMatchObject([
+    { metadata: { key: 'local-open' } },
+  ]);
+});
+
 test('formatter falls back to the stored line text for outdated comments', () => {
   const markdown = formatLocalCommentsMarkdown({
     sections: [
@@ -302,6 +354,13 @@ test('storage round-trip drops malformed entries', () => {
   saveLocalComments(storage, '/o/r/compare/a...b', []);
   expect(stored.has('diffshub:local-comments:/o/r/compare/a...b')).toBe(false);
 });
+
+function fakeViewer(items: Record<string, any>) {
+  return {
+    getItem: (itemId: string) => items[itemId],
+    updateItem: () => true,
+  } as any;
+}
 
 const HEADER =
   "Code review comments I wrote in a local diff viewer. They aren't on GitHub or anywhere else, so there's nothing to reply to or resolve: this message is the only copy.";

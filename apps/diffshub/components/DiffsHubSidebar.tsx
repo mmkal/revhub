@@ -76,6 +76,13 @@ interface DiffsHubSidebarProps {
   // Local comments written against earlier versions of files in this diff,
   // shown collapsed below the live comments.
   outdatedCommentSections?: readonly DiffsHubSavedCommentItem[];
+  resolvedCommentSections?: readonly DiffsHubSavedCommentItem[];
+  // Local comments only: the actions in each comment's "..." menu.
+  onDeleteComment?(comment: DiffsHubSavedCommentEntry): void;
+  onSetCommentResolved?(
+    comment: DiffsHubSavedCommentEntry,
+    resolved: boolean
+  ): void;
   onMobileClose(): void;
   onSelectComment(comment: DiffsHubSavedCommentEntry): void;
   onSelectItem(itemId: string): void;
@@ -100,6 +107,9 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
   onCopyCommentsMarkdown,
   onCopyOutdatedCommentsMarkdown,
   outdatedCommentSections,
+  resolvedCommentSections,
+  onDeleteComment,
+  onSetCommentResolved,
   onMobileClose,
   onSelectComment,
   onSelectItem,
@@ -325,9 +335,13 @@ export const DiffsHubSidebar = memo(function DiffsHubSidebar({
             <DiffsHubCommentsList
               commentSections={commentSections}
               outdatedSections={outdatedCommentSections}
+              resolvedSections={resolvedCommentSections}
+              dropdownStyle={dropdownThemeStyle}
               onClearOutdated={onClearOutdatedComments}
               onCopyMarkdown={onCopyCommentsMarkdown}
               onCopyOutdatedMarkdown={onCopyOutdatedCommentsMarkdown}
+              onDeleteComment={onDeleteComment}
+              onSetCommentResolved={onSetCommentResolved}
               onSelectComment={onSelectComment}
               onSelectItem={onSelectItem}
             />

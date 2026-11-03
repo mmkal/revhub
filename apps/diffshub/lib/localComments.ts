@@ -46,6 +46,10 @@ export interface LocalComment {
   // comments can still quote what they were about. Comments saved before
   // multi-line quoting only hold the range's last line.
   lineText?: string;
+  // Set when the comment is marked resolved from the sidebar. Resolved
+  // comments leave the diff and Copy as Markdown, so the next copy only has
+  // what's still open.
+  resolvedAt?: string;
 }
 
 export const LOCAL_COMMENT_KEY_PREFIX = 'local-';
@@ -142,6 +146,8 @@ export interface AppliedLocalComments {
   // since they were written (line numbers no longer meaningful). Not
   // rendered inline; surfaced in a collapsed sidebar section instead.
   outdatedSections: DiffsHubSavedCommentItem[];
+  // Comments marked resolved, outdated or not. Also collapsed in the sidebar.
+  resolvedSections: DiffsHubSavedCommentItem[];
 }
 
 interface ApplyLocalCommentsInput {
@@ -176,7 +182,12 @@ export function applyLocalComments({
   const sectionsByItemId = new Map<string, DiffsHubSavedCommentItem>();
 
   const outdated: LocalComment[] = [];
+  const resolved: LocalComment[] = [];
   for (const comment of comments) {
+    if (comment.resolvedAt != null) {
+      resolved.push(comment);
+      continue;
+    }
     const itemId = pathToItemId.get(comment.path);
     const item = itemId == null ? undefined : viewer.getItem(itemId);
     const file = itemId == null ? undefined : commentFileByItemId.get(itemId);
@@ -246,11 +257,18 @@ export function applyLocalComments({
     }
 
     const existingAnnotations = item.annotations || [];
-    const annotations = annotationsByItemId.get(itemId) || [];
     const annotationsWithoutLocal = existingAnnotations.filter(
       (annotation) =>
         !isSavedAnnotation(annotation) ||
         !annotation.metadata.key.startsWith(LOCAL_COMMENT_KEY_PREFIX)
+    );
+    // A comment open for editing is a draft with the comment's key. Keep the
+    // draft rather than adding the saved copy next to it.
+    const draftKeys = new Set(
+      annotationsWithoutLocal.map((annotation) => annotation.metadata.key)
+    );
+    const annotations = (annotationsByItemId.get(itemId) || []).filter(
+      (annotation) => !draftKeys.has(annotation.metadata.key)
     );
     if (
       annotationsWithoutLocal.length === existingAnnotations.length &&
@@ -267,14 +285,27 @@ export function applyLocalComments({
     sections: Array.from(sectionsByItemId.values()).sort(
       (left, right) => left.fileOrder - right.fileOrder
     ),
-    outdatedSections: buildOutdatedSections(outdated, author, avatarUrl),
+    outdatedSections: buildDisplayOnlySections(
+      'outdated',
+      outdated,
+      author,
+      avatarUrl
+    ),
+    resolvedSections: buildDisplayOnlySections(
+      'resolved',
+      resolved,
+      author,
+      avatarUrl
+    ),
   };
 }
 
-// Groups outdated comments by file path into the same section shape the
-// sidebar renders, in stored (chronological) order. The synthetic item ids
-// never match viewer items, so these sections are display-only.
-function buildOutdatedSections(
+// Groups comments that aren't shown in the diff by file path into the same
+// section shape the sidebar renders, in stored (chronological) order. The
+// synthetic item ids never match viewer items, so these sections are
+// display-only.
+function buildDisplayOnlySections(
+  kind: 'outdated' | 'resolved',
   comments: readonly LocalComment[],
   author: string,
   avatarUrl: string | null
@@ -285,11 +316,11 @@ function buildOutdatedSections(
       author,
       avatarUrl,
       createdAt: comment.createdAt,
-      itemId: `outdated:${comment.path}`,
+      itemId: `${kind}:${comment.path}`,
       key: comment.key,
       lineNumber: comment.lineNumber,
       // 'context' renders a neutral "Line N" label — whether the line was an
-      // addition or deletion is unknowable against the current diff.
+      // addition or deletion may be unknowable against the current diff.
       lineType: 'context',
       lineText: comment.lineText,
       htmlUrl: null,
@@ -302,7 +333,7 @@ function buildOutdatedSections(
       sectionsByPath.set(comment.path, {
         comments: [entry],
         fileOrder: sectionsByPath.size,
-        itemId: `outdated:${comment.path}`,
+        itemId: `${kind}:${comment.path}`,
         path: comment.path,
       });
     } else {

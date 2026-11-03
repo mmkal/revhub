@@ -911,6 +911,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const [outdatedLocalSections, setOutdatedLocalSections] = useState<
     DiffsHubSavedCommentItem[]
   >([]);
+  // Local comments marked resolved, collapsed below the outdated ones.
+  const [resolvedLocalSections, setResolvedLocalSections] = useState<
+    DiffsHubSavedCommentItem[]
+  >([]);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
   const pendingGitHubCommentRestoreRef = useRef(false);
@@ -1016,10 +1020,27 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const localCommentsScope =
     domain == null || domain === '' ? path : `${domain}${path}`;
   // localStorage is the single source of truth for local comments. This
-  // effect only runs on load-shaped events (viewer mount, files streamed in,
-  // signed-in user resolving) — never as a result of an in-session save,
-  // where the viewer's own draft-to-saved swap already renders the comment.
-  // Re-applying mid-save raced that swap and duplicated the annotation.
+  // re-renders them all from storage, so it only runs on load-shaped events
+  // (viewer mount, files streamed in, signed-in user resolving) and sidebar
+  // actions — never as a result of an in-session save, where the viewer's own
+  // draft-to-saved swap already renders the comment. Re-applying mid-save
+  // raced that swap and duplicated the annotation.
+  const applyStoredLocalComments = useStableCallback(() => {
+    const viewer = viewerRef.current;
+    if (viewer == null || commentFileByItemId == null) {
+      return;
+    }
+    const applied = applyLocalComments({
+      author: localCommentAuthor(currentUser),
+      avatarUrl: currentUser?.avatarUrl || null,
+      commentFileByItemId,
+      comments: loadLocalComments(window.localStorage, localCommentsScope),
+      viewer,
+    });
+    setCommentSections(applied.sections);
+    setOutdatedLocalSections(applied.outdatedSections);
+    setResolvedLocalSections(applied.resolvedSections);
+  });
   useEffect(() => {
     const viewer = viewerRef.current;
     if (viewer == null || commentFileByItemId == null) {
@@ -1036,23 +1057,15 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         viewer,
       });
       setOutdatedLocalSections([]);
+      setResolvedLocalSections([]);
       return;
     }
-
-    const applied = applyLocalComments({
-      author: localCommentAuthor(currentUser),
-      avatarUrl: currentUser?.avatarUrl || null,
-      commentFileByItemId,
-      comments: loadLocalComments(window.localStorage, localCommentsScope),
-      viewer,
-    });
-    setCommentSections(applied.sections);
-    setOutdatedLocalSections(applied.outdatedSections);
+    applyStoredLocalComments();
   }, [
+    applyStoredLocalComments,
     commentFileByItemId,
     currentUser,
     localCommentsScope,
-    setCommentSections,
     useLocalComments,
     viewerKey,
     viewerReadyVersion,
@@ -1281,6 +1294,60 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     }
   );
 
+  // The sidebar's "..." menu on a local comment.
+  const handleDeleteSidebarComment = useStableCallback(
+    (comment: DiffsHubSavedCommentEntry) => {
+      const scope = localCommentsScope;
+      const stored = loadLocalComments(window.localStorage, scope);
+      const index = stored.findIndex((entry) => entry.key === comment.key);
+      if (index === -1) {
+        return;
+      }
+      const deleted = stored[index];
+      saveLocalComments(
+        window.localStorage,
+        scope,
+        stored.filter((entry) => entry !== deleted)
+      );
+      applyStoredLocalComments();
+      // This browser has the only copy, so deleting it can be undone.
+      toast('Comment deleted', {
+        duration: 10_000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            const current = loadLocalComments(window.localStorage, scope);
+            saveLocalComments(window.localStorage, scope, [
+              ...current.slice(0, index),
+              deleted,
+              ...current.slice(index),
+            ]);
+            applyStoredLocalComments();
+          },
+        },
+      });
+    }
+  );
+
+  const handleSetSidebarCommentResolved = useStableCallback(
+    (comment: DiffsHubSavedCommentEntry, resolved: boolean) => {
+      saveLocalComments(
+        window.localStorage,
+        localCommentsScope,
+        loadLocalComments(window.localStorage, localCommentsScope).map(
+          (entry) =>
+            entry.key === comment.key
+              ? {
+                  ...entry,
+                  resolvedAt: resolved ? new Date().toISOString() : undefined,
+                }
+              : entry
+        )
+      );
+      applyStoredLocalComments();
+    }
+  );
+
   let localCommentCount = 0;
   if (useLocalComments) {
     for (const section of commentSections) {
@@ -1297,6 +1364,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const orderedOutdatedLocalSections = useMemo(
     () => orderCommentSections(outdatedLocalSections, commentOrder),
     [commentOrder, outdatedLocalSections]
+  );
+  const orderedResolvedLocalSections = useMemo(
+    () => orderCommentSections(resolvedLocalSections, commentOrder),
+    [commentOrder, resolvedLocalSections]
   );
   const buildLocalCommentsMarkdown = useStableCallback(() =>
     formatLocalCommentsMarkdown({
@@ -1525,6 +1596,15 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             onCopyOutdatedCommentsMarkdown={handleCopyOutdatedCommentsMarkdown}
             outdatedCommentSections={
               useLocalComments ? orderedOutdatedLocalSections : undefined
+            }
+            resolvedCommentSections={
+              useLocalComments ? orderedResolvedLocalSections : undefined
+            }
+            onDeleteComment={
+              useLocalComments ? handleDeleteSidebarComment : undefined
+            }
+            onSetCommentResolved={
+              useLocalComments ? handleSetSidebarCommentResolved : undefined
             }
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
