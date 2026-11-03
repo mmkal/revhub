@@ -438,6 +438,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
         savedComment = {
           author: localCommentAuthor(currentUser),
           avatarUrl: currentUser?.avatarUrl || null,
+          createdAt: new Date().toISOString(),
           htmlUrl: null,
           key,
           message: trimmedMessage,
@@ -503,6 +504,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       onCommentSaved({
         author: savedComment.author,
         avatarUrl: savedComment.avatarUrl,
+        createdAt: savedComment.createdAt,
         itemId,
         key: savedComment.key,
         lineNumber: draftAnnotation.lineNumber,

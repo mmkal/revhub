@@ -91,6 +91,7 @@ export function applyGitHubReviewComments({
     const entry: DiffsHubSavedCommentEntry = {
       author: comment.user.login,
       avatarUrl: comment.user.avatarUrl,
+      createdAt: comment.createdAt,
       itemId,
       key,
       lineNumber: comment.line,

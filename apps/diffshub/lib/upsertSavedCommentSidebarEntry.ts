@@ -19,6 +19,7 @@ export function upsertSavedCommentSidebarEntry(
   const nextEntry: DiffsHubSavedCommentEntry = {
     author: entry.author,
     avatarUrl: entry.avatarUrl,
+    createdAt: entry.createdAt,
     itemId: entry.itemId,
     key: entry.key,
     lineNumber: entry.lineNumber,

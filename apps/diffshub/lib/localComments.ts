@@ -217,6 +217,7 @@ export function applyLocalComments({
     const entry: DiffsHubSavedCommentEntry = {
       author,
       avatarUrl,
+      createdAt: comment.createdAt,
       itemId,
       key: comment.key,
       lineNumber: comment.lineNumber,
@@ -283,6 +284,7 @@ function buildOutdatedSections(
     const entry: DiffsHubSavedCommentEntry = {
       author,
       avatarUrl,
+      createdAt: comment.createdAt,
       itemId: `outdated:${comment.path}`,
       key: comment.key,
       lineNumber: comment.lineNumber,
@@ -376,19 +378,32 @@ function formatQuote(text: string): string {
 }
 
 interface FormatLocalCommentsMarkdownInput {
+  // In the order to list them; see orderCommentSections.
   sections: readonly DiffsHubSavedCommentItem[];
   getFileDiff(itemId: string): FileDiffMetadata | undefined;
+  // Written against earlier versions of the files (line numbers may be off).
+  outdated: boolean;
 }
 
 // Renders the review as agent-friendly markdown: `path:line` headings agents
 // can grep for, with the commented lines quoted so the comment survives drift.
-// No header naming the PR/compare: agents read that as "these comments are on
-// GitHub" and go looking for them there.
+// `### path:line` headings look like GitHub review comments, and agents went
+// looking for them on the PR (more so when a header named the PR), so the
+// header says plainly that this message is the only copy.
 export function formatLocalCommentsMarkdown({
   sections,
   getFileDiff,
+  outdated,
 }: FormatLocalCommentsMarkdownInput): string {
-  const parts: string[] = [];
+  const header = [
+    "Code review comments I wrote in a local diff viewer. They aren't on GitHub or anywhere else, so there's nothing to reply to or resolve: this message is the only copy.",
+  ];
+  if (outdated) {
+    header.push(
+      'They were written against earlier versions of these files, so line numbers may have shifted.'
+    );
+  }
+  const parts: string[] = [header.join(' ')];
   for (const section of sections) {
     const fileDiff = getFileDiff(section.itemId);
     for (const comment of section.comments) {

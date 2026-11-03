@@ -30,6 +30,7 @@ test('formats comments as agent-friendly markdown', () => {
           {
             author: 'mmkal (local)',
             avatarUrl: null,
+            createdAt: '2026-09-11T00:00:00.000Z',
             htmlUrl: null,
             itemId: 'greek.txt',
             key: 'local-1',
@@ -42,6 +43,7 @@ test('formats comments as agent-friendly markdown', () => {
           {
             author: 'mmkal (local)',
             avatarUrl: null,
+            createdAt: '2026-09-11T00:00:00.000Z',
             htmlUrl: null,
             itemId: 'greek.txt',
             key: 'local-2',
@@ -55,9 +57,12 @@ test('formats comments as agent-friendly markdown', () => {
       },
     ],
     getFileDiff: () => fileDiff,
+    outdated: false,
   });
 
-  expect(markdown).toBe(`### greek.txt:3
+  expect(markdown).toBe(`Code review comments I wrote in a local diff viewer. They aren't on GitHub or anywhere else, so there's nothing to reply to or resolve: this message is the only copy.
+
+### greek.txt:3
 > B2
 
 why B2 and not b2?
@@ -136,6 +141,7 @@ test('quotes multi-line ranges keeping their relative indentation', () => {
           {
             author: '(local)',
             avatarUrl: null,
+            createdAt: '2026-09-11T00:00:00.000Z',
             htmlUrl: null,
             itemId: 'outdated:foo.ts',
             key: 'local-1',
@@ -150,9 +156,12 @@ test('quotes multi-line ranges keeping their relative indentation', () => {
       },
     ],
     getFileDiff: () => undefined,
+    outdated: false,
   });
 
-  expect(markdown).toBe(`### foo.ts:10-13
+  expect(markdown).toBe(`${HEADER}
+
+### foo.ts:10-13
 > if (a) {
 >   b();
 >
@@ -217,6 +226,7 @@ test('formatter falls back to the stored line text for outdated comments', () =>
           {
             author: '(local)',
             avatarUrl: null,
+            createdAt: '2026-09-11T00:00:00.000Z',
             htmlUrl: null,
             itemId: 'outdated:greek.txt',
             key: 'local-1',
@@ -231,7 +241,11 @@ test('formatter falls back to the stored line text for outdated comments', () =>
       },
     ],
     getFileDiff: () => undefined,
+    outdated: true,
   });
+  expect(markdown).toContain(
+    'so line numbers may have shifted.\n\n### greek.txt:3'
+  );
   expect(markdown).toContain('### greek.txt:3\n> B2\n\nfrom an older push');
 });
 
@@ -267,6 +281,9 @@ test('storage round-trip drops malformed entries', () => {
   saveLocalComments(storage, '/o/r/compare/a...b', []);
   expect(stored.has('diffshub:local-comments:/o/r/compare/a...b')).toBe(false);
 });
+
+const HEADER =
+  "Code review comments I wrote in a local diff viewer. They aren't on GitHub or anywhere else, so there's nothing to reply to or resolve: this message is the only copy.";
 
 // One insertion hunk and one change hunk over an 8-line file.
 const EXAMPLE_PATCH = [

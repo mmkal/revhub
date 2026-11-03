@@ -7,7 +7,10 @@ import { memo, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { CommentMarkdown } from './CommentMarkdown';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
+import { setCommentOrder, useCommentOrder } from './useCommentOrder';
+import { ButtonGroup, ButtonGroupItem } from '@/components/ButtonGroup';
 import { cn } from '@/lib/cn';
+import type { CommentOrder } from '@/lib/orderCommentSections';
 import type {
   CommentLineType,
   DiffsHubSavedCommentEntry,
@@ -111,6 +114,8 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
   onSelectComment,
   onSelectItem,
 }: DiffsHubCommentsListProps) {
+  // ReviewUI orders the sections; this only drives the toggle.
+  const commentOrder = useCommentOrder();
   const outdated = outdatedSections ?? [];
   let outdatedCount = 0;
   for (const section of outdated) {
@@ -142,8 +147,8 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
         'h-full min-h-0 overflow-auto overscroll-contain pl-3 pb-3 pr-[max(0px,calc(12px-var(--cv-mini-gutter-vertical)))]'
       )}
     >
-      {onCopyMarkdown != null && (
-        <div className="px-3 pt-3">
+      <div className="flex flex-col gap-2 px-3 pt-3">
+        {onCopyMarkdown != null && (
           <button
             type="button"
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--diffshub-card-border,rgb(0_0_0_/_0.1))] bg-[var(--diffshub-card-bg,var(--color-card))] px-3 py-2 text-sm font-medium outline-none hover:bg-[var(--diffshub-card-hover-bg,var(--color-muted))] focus-visible:ring-2 dark:border-[var(--diffshub-card-border,rgb(255_255_255_/_0.15))]"
@@ -152,10 +157,35 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
             <Copy className="size-4" />
             Copy as Markdown
           </button>
+        )}
+        <div className="text-muted-foreground flex items-center justify-end gap-2 text-xs">
+          Sort by
+          <ButtonGroup
+            aria-label="Sort comments"
+            value={commentOrder}
+            onValueChange={(value) => setCommentOrder(value as CommentOrder)}
+          >
+            <ButtonGroupItem
+              value="time"
+              className="h-6 px-2 text-xs"
+              title="In the order they were written"
+            >
+              Time
+            </ButtonGroupItem>
+            <ButtonGroupItem
+              value="file"
+              className="h-6 px-2 text-xs"
+              title="By file and line"
+            >
+              File
+            </ButtonGroupItem>
+          </ButtonGroup>
         </div>
-      )}
+      </div>
       {commentSections.map((section) => (
-        <section key={section.itemId}>
+        // In time order a file can have several runs of comments, so its
+        // itemId alone isn't unique.
+        <section key={`${section.itemId}:${section.comments[0]?.key}`}>
           {onSelectItem != null ? (
             <button
               type="button"
@@ -268,7 +298,10 @@ export const DiffsHubCommentsList = memo(function DiffsHubCommentsList({
             )}
           </div>
           {outdated.map((section) => (
-            <section key={section.itemId} className="-mx-3">
+            <section
+              key={`${section.itemId}:${section.comments[0]?.key}`}
+              className="-mx-3"
+            >
               <div className="text-muted-foreground p-3 pb-2 text-sm font-medium break-all">
                 {section.path}
               </div>

@@ -33,6 +33,7 @@ import { DiffsHubViewerTabs, type ViewerTab } from './DiffsHubViewerTabs';
 import { DiffsHubStatusPanel } from './DiffsHubStatusPanel';
 import { DiffsHubViewer, type ResolvePartialDiff } from './DiffsHubViewer';
 import { ThemeSourceProvider } from './ThemeSourceProvider';
+import { useCommentOrder } from './useCommentOrder';
 import { applyDiffsHubLineHashTarget, usePatchLoader } from './usePatchLoader';
 import { useThemeCycle } from './useThemeCycle';
 import {
@@ -65,6 +66,7 @@ import {
   localCommentAuthor,
   saveLocalComments,
 } from '@/lib/localComments';
+import { orderCommentSections } from '@/lib/orderCommentSections';
 import {
   deriveOldFileContents,
   getPatchContentSource,
@@ -1177,6 +1179,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       return {
         author: response.comment.user.login,
         avatarUrl: response.comment.user.avatarUrl,
+        createdAt: response.comment.createdAt,
         htmlUrl: response.comment.htmlUrl,
         key: reviewCommentKey(response.comment.id),
         message: response.comment.body,
@@ -1217,9 +1220,10 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       // reopened for editing: overwrite it in place. Fresh drafts get a new
       // key and are appended.
       const existing = loadLocalComments(window.localStorage, localCommentsScope);
-      const isEdit =
-        input.key.startsWith(LOCAL_COMMENT_KEY_PREFIX) &&
-        existing.some((entry) => entry.key === input.key);
+      const edited = input.key.startsWith(LOCAL_COMMENT_KEY_PREFIX)
+        ? existing.find((entry) => entry.key === input.key)
+        : undefined;
+      const isEdit = edited != null;
       const key = isEdit ? input.key : createLocalCommentKey();
       const item = viewerRef.current?.getItem(input.itemId);
       const fileDiff = item != null && isDiffItem(item) ? item.fileDiff : null;
@@ -1240,7 +1244,8 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         lineNumber: input.lineNumber,
         message: input.message,
         range: input.range,
-        createdAt: new Date().toISOString(),
+        // Edits keep their place in time order.
+        createdAt: edited?.createdAt || new Date().toISOString(),
         anchorOid,
         lineText,
       };
@@ -1256,6 +1261,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       return {
         author: localCommentAuthor(currentUser),
         avatarUrl: currentUser?.avatarUrl || null,
+        createdAt: comment.createdAt,
         htmlUrl: null,
         key,
         message: input.message,
@@ -1281,13 +1287,25 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       localCommentCount += section.comments.length;
     }
   }
+  // The sidebar and Copy as Markdown share one order, so what you copy is
+  // what you see.
+  const commentOrder = useCommentOrder();
+  const orderedCommentSections = useMemo(
+    () => orderCommentSections(commentSections, commentOrder),
+    [commentOrder, commentSections]
+  );
+  const orderedOutdatedLocalSections = useMemo(
+    () => orderCommentSections(outdatedLocalSections, commentOrder),
+    [commentOrder, outdatedLocalSections]
+  );
   const buildLocalCommentsMarkdown = useStableCallback(() =>
     formatLocalCommentsMarkdown({
-      sections: commentSections,
+      sections: orderedCommentSections,
       getFileDiff: (itemId) => {
         const item = viewerRef.current?.getItem(itemId);
         return item != null && isDiffItem(item) ? item.fileDiff : undefined;
       },
+      outdated: false,
     })
   );
 
@@ -1304,14 +1322,13 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   });
 
   const handleCopyOutdatedCommentsMarkdown = useStableCallback(async () => {
-    const markdown =
-      'These comments were written against earlier file versions, so line numbers may have shifted.\n\n' +
-      formatLocalCommentsMarkdown({
-        sections: outdatedLocalSections,
-        // Outdated item ids never resolve to viewer items; the stored
-        // lineText carries the quote instead.
-        getFileDiff: () => undefined,
-      });
+    const markdown = formatLocalCommentsMarkdown({
+      sections: orderedOutdatedLocalSections,
+      // Outdated item ids never resolve to viewer items; the stored
+      // lineText carries the quote instead.
+      getFileDiff: () => undefined,
+      outdated: true,
+    });
     let count = 0;
     for (const section of outdatedLocalSections) {
       count += section.comments.length;
@@ -1492,7 +1509,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
         <>
           <DiffsHubSidebar
             className="[grid-area:viewer] md:[grid-area:tree]"
-            commentSections={commentSections}
+            commentSections={orderedCommentSections}
             diffStats={diffStats}
             excludeCommentStats={excludeCommentStats}
             excludeGeneratedStats={excludeGeneratedStats}
@@ -1507,7 +1524,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             }
             onCopyOutdatedCommentsMarkdown={handleCopyOutdatedCommentsMarkdown}
             outdatedCommentSections={
-              useLocalComments ? outdatedLocalSections : undefined
+              useLocalComments ? orderedOutdatedLocalSections : undefined
             }
             onMobileClose={handleCloseFileTreeOverlay}
             onSelectComment={handleSelectComment}
