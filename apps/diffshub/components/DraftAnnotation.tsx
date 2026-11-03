@@ -1,6 +1,8 @@
 import type { DiffLineAnnotation } from '@pierre/diffs';
 import { IconRefresh } from '@pierre/icons';
+import { FileDiff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { Button } from '@/components/Button';
@@ -10,12 +12,16 @@ import {
   type AnnotationThreadPosition,
 } from '@/lib/annotationThread';
 import { cn } from '@/lib/cn';
+import { formatSuggestionBlock } from '@/lib/localComments';
 import type { DraftCommentMetadata } from '@/lib/types';
 
 interface DraftAnnotationProps {
   annotation: DiffLineAnnotation<DraftCommentMetadata>;
   authorAvatarAlt: string;
   authorAvatarUrl: string | null;
+  // The lines an "Add a suggestion" block starts from, read on click. Unset
+  // for comments on deleted lines, which have nothing to suggest a change to.
+  getSuggestionText: (() => string | undefined) | undefined;
   // True when this draft is a saved comment reopened for editing; cancel
   // then restores the comment rather than discarding it.
   isEditing?: boolean;
@@ -29,6 +35,7 @@ export function DraftAnnotation({
   annotation,
   authorAvatarAlt,
   authorAvatarUrl,
+  getSuggestionText,
   isEditing = false,
   itemId,
   threadPosition,
@@ -56,6 +63,30 @@ export function DraftAnnotation({
       if (isMountedRef.current) {
         setIsSaving(false);
       }
+    }
+  }
+
+  // Like GitHub's "Add a suggestion": a ```suggestion block holding the
+  // commented lines as they are, at the cursor, ready to edit.
+  function insertSuggestion(text: string) {
+    const textarea = textareaRef.current;
+    if (textarea == null) {
+      return;
+    }
+    const before = textarea.value.slice(0, textarea.selectionStart);
+    const block = formatSuggestionBlock(text);
+    const insertion =
+      before === '' || before.endsWith('\n') ? block : `\n${block}`;
+    textarea.focus();
+    // execCommand keeps the insertion on the textarea's undo stack.
+    if (!document.execCommand('insertText', false, insertion)) {
+      textarea.setRangeText(
+        insertion,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        'end'
+      );
+      setMessage(textarea.value);
     }
   }
 
@@ -144,6 +175,27 @@ export function DraftAnnotation({
             className="field-sizing-content block min-h-22 w-full resize-y rounded-t-md bg-transparent px-3 py-2 text-[14px] leading-[1.5] text-inherit placeholder:text-[#57606a] disabled:cursor-wait disabled:opacity-70 focus:outline-none dark:placeholder:text-[#8b949e]"
           />
           <div className="flex w-full justify-end gap-2 border-t border-[#d0d7de] bg-[#f6f8fa] px-2 py-2 dark:border-[#30363d] dark:bg-[#161b22]">
+            {getSuggestionText != null && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-md"
+                disabled={isSaving}
+                aria-label="Add a suggestion"
+                title="Add a suggestion"
+                className="mr-auto text-[#57606a] hover:text-[#24292f] dark:text-[#8b949e] dark:hover:text-[#c9d1d9]"
+                onClick={() => {
+                  const text = getSuggestionText();
+                  if (text == null) {
+                    toast.error('Could not find the commented lines in the diff.');
+                    return;
+                  }
+                  insertSuggestion(text);
+                }}
+              >
+                <FileDiff className="size-4" />
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

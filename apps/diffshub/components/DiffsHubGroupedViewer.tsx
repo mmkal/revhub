@@ -48,6 +48,7 @@ interface DiffsHubGroupedViewerProps {
   diffStyle: 'split' | 'unified';
   groups: DiffsHubFileGroup[];
   lineNumbers: boolean;
+  multiLineComments: boolean;
   // Called when an id-addressed interaction (tree click, search jump, line
   // hash) targets an item inside a group that isn't showing.
   onActivateGroup(name: string): void;
@@ -81,6 +82,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
   diffStyle,
   groups,
   lineNumbers,
+  multiLineComments,
   onActivateGroup,
   onCommentDeleted,
   onCommentSaved,
@@ -260,6 +262,7 @@ export const DiffsHubGroupedViewer = memo(function DiffsHubGroupedViewer({
             diffStyle={diffStyle}
             initialItems={group.items}
             lineNumbers={lineNumbers}
+            multiLineComments={multiLineComments}
             overflow={overflow}
             scrollRef={groupScrollRefs.get(group.name) || { current: null }}
             showBackgrounds={showBackgrounds}

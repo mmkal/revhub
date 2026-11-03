@@ -3,7 +3,9 @@ import { expect, test } from 'vitest';
 
 import {
   formatLocalCommentsMarkdown,
+  formatSuggestionBlock,
   getCommentRangeText,
+  getSuggestionText,
   loadLocalComments,
   localCommentAuthor,
   localCommentMatchesFileDiff,
@@ -97,6 +99,25 @@ test('finds the text of a whole range, however it was dragged', () => {
   ).toBe('g\nG');
   // Line outside every hunk's context window: not in the patch.
   expect(rangeText({ start: 100, side: 'additions', end: 100 })).toBeUndefined();
+});
+
+test('suggestions start from the new version of the commented lines', () => {
+  const fileDiff = processFile(EXAMPLE_PATCH, { isGitDiff: true })!;
+  const suggestion = (range: SelectedLineRange) =>
+    getSuggestionText(fileDiff, { range, side: range.endSide || range.side! });
+
+  expect(suggestion({ start: 7, side: 'additions', end: 9 })).toBe('f\nG\nh');
+  // From the deleted `g` down to its replacement: only `G` gets replaced.
+  expect(
+    suggestion({ start: 7, side: 'deletions', end: 8, endSide: 'additions' })
+  ).toBe('G');
+  // Deleted lines aren't in the new version, so there's nothing to suggest.
+  expect(suggestion({ start: 7, side: 'deletions', end: 7 })).toBeUndefined();
+
+  expect(formatSuggestionBlock('f\nG')).toBe('```suggestion\nf\nG\n```');
+  expect(formatSuggestionBlock('```ts\nfoo()\n```')).toBe(
+    '````suggestion\n```ts\nfoo()\n```\n````'
+  );
 });
 
 test('ranges only reach lines between hunks once the diff has the full file', () => {

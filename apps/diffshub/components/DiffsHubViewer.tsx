@@ -35,6 +35,7 @@ import { isDraftAnnotation } from '@/lib/isDraftAnnotation';
 import { isDraftMetadata } from '@/lib/isDraftMetadata';
 import { isSavedAnnotation } from '@/lib/isSavedAnnotation';
 import {
+  getSuggestionText,
   LOCAL_COMMENT_KEY_PREFIX,
   localCommentAuthor,
 } from '@/lib/localComments';
@@ -89,6 +90,9 @@ interface DiffsHubViewerProps {
   showBackgrounds: boolean;
   diffIndicators: DiffIndicators;
   lineNumbers: boolean;
+  // Whether a saved comment keeps its whole line range (local comments) or
+  // attaches to the range's last line only (GitHub comments, as posted).
+  multiLineComments: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
   themeType: ThemeTypes;
   viewerRef: RefObject<CodeViewHandle<CommentMetadata> | null>;
@@ -117,6 +121,7 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
   showBackgrounds,
   diffIndicators,
   lineNumbers,
+  multiLineComments,
   scrollRef,
   themeType,
   viewerRef,
@@ -614,6 +619,23 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
             annotation={annotation}
             authorAvatarAlt={currentUser?.login || 'GitHub user'}
             authorAvatarUrl={currentUser?.avatarUrl || null}
+            getSuggestionText={
+              annotation.side === 'deletions'
+                ? undefined
+                : () =>
+                    getSuggestionText(item.fileDiff, {
+                      // GitHub comments only attach to their last line, so
+                      // that's all a suggestion there can replace.
+                      range: multiLineComments
+                        ? annotation.metadata.range
+                        : {
+                            start: annotation.lineNumber,
+                            side: annotation.side,
+                            end: annotation.lineNumber,
+                          },
+                      side: annotation.side,
+                    })
+            }
             isEditing={editingCommentsRef.current.has(annotation.metadata.key)}
             itemId={item.id}
             threadPosition={threadState.position}

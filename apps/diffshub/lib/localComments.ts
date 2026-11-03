@@ -342,14 +342,19 @@ function getDiffRows(fileDiff: FileDiffMetadata): DiffRow[] {
   return rows;
 }
 
-// The text of a comment's whole range, newline-separated. A range records
+interface CommentRange {
+  range: SelectedLineRange;
+  side: AnnotationSide;
+}
+
+// The diff rows from a comment's range start to its end. A range records
 // where a drag began and ended, so `start` can be the higher line and the two
 // ends can be on different sides (a deleted line down to its replacement).
 // Comments anchor to the end of their range, so `side` is the end's side.
-export function getCommentRangeText(
+function getRangeRows(
   fileDiff: FileDiffMetadata,
-  { range, side }: { range: SelectedLineRange; side: AnnotationSide }
-): string | undefined {
+  { range, side }: CommentRange
+): DiffRow[] | undefined {
   const startSide = range.side || side;
   const rows = getDiffRows(fileDiff);
   const startIndex = rows.findIndex((row) => row[startSide] === range.start);
@@ -357,11 +362,50 @@ export function getCommentRangeText(
   if (startIndex === -1 || endIndex === -1) {
     return undefined;
   }
-  return rows
-    .slice(Math.min(startIndex, endIndex), Math.max(startIndex, endIndex) + 1)
-    .filter((row) => startSide !== side || row[side] != null)
+  return rows.slice(
+    Math.min(startIndex, endIndex),
+    Math.max(startIndex, endIndex) + 1
+  );
+}
+
+// The text of a comment's whole range, newline-separated. A range on one
+// side only covers that side's lines; one across sides covers both.
+export function getCommentRangeText(
+  fileDiff: FileDiffMetadata,
+  comment: CommentRange
+): string | undefined {
+  const startSide = comment.range.side || comment.side;
+  return getRangeRows(fileDiff, comment)
+    ?.filter((row) => startSide !== comment.side || row[comment.side] != null)
     .map((row) => row.text)
     .join('\n');
+}
+
+// The lines a GitHub-style suggestion would replace: the new version's lines
+// in the range. Undefined for comments on a deleted line, which have nothing
+// in the new version to replace.
+export function getSuggestionText(
+  fileDiff: FileDiffMetadata,
+  comment: CommentRange
+): string | undefined {
+  if (comment.side === 'deletions') {
+    return undefined;
+  }
+  return getRangeRows(fileDiff, comment)
+    ?.filter((row) => row.additions != null)
+    .map((row) => row.text)
+    .join('\n');
+}
+
+// A ```suggestion block for `text`, fenced with more backticks than any run
+// inside it so suggesting changes to markdown doesn't close the block early.
+export function formatSuggestionBlock(text: string): string {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) || []).map((run) => run.length)
+  );
+  const fence = '`'.repeat(Math.max(3, longestRun + 1));
+  return `${fence}suggestion\n${text}\n${fence}`;
 }
 
 // Renders code as a markdown blockquote, minus the indent all its lines share.

@@ -1557,6 +1557,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               showBackgrounds={showBackgrounds}
               diffIndicators={diffIndicators}
               lineNumbers={lineNumbers}
+              multiLineComments={useLocalComments}
               scrollRef={scrollRef}
               themeType={colorMode}
               viewerRef={viewerRef}
@@ -1591,6 +1592,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
               showBackgrounds={showBackgrounds}
               diffIndicators={diffIndicators}
               lineNumbers={lineNumbers}
+              multiLineComments={useLocalComments}
               scrollRef={scrollRef}
               themeType={colorMode}
               viewerRef={viewerRef}
