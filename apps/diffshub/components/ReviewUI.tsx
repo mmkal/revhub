@@ -915,7 +915,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
   const [resolvedLocalSections, setResolvedLocalSections] = useState<
     DiffsHubSavedCommentItem[]
   >([]);
-  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  // undefined until /api/me answers, null once it says nobody is signed in.
+  const [sessionUser, setSessionUser] = useState<
+    SessionUser | null | undefined
+  >(undefined);
+  const currentUser = sessionUser || null;
   const [viewerReadyVersion, setViewerReadyVersion] = useState(0);
   const pendingGitHubCommentRestoreRef = useRef(false);
 
@@ -930,11 +934,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
       try {
         const response = await getMe();
         if (!canceled) {
-          setCurrentUser(response.user);
+          setSessionUser(response.user);
         }
       } catch (error) {
         if (!canceled) {
-          setCurrentUser(null);
+          setSessionUser(null);
         }
         console.warn('Failed to load GitHub user', error);
       }
@@ -974,9 +978,11 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
     };
   }, [pullRef]);
 
-  // True when comments live in localStorage: every non-PR diff, plus PRs
-  // with the Comments setting on Local.
-  const useLocalComments = pullRef == null || commentsMode === 'local';
+  // True when comments live in localStorage: every non-PR diff, PRs with the
+  // Comments setting on Local, and PRs viewed signed out (a GitHub comment
+  // would bounce through sign-in before it could post).
+  const useLocalComments =
+    pullRef == null || commentsMode === 'local' || sessionUser === null;
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -1103,7 +1109,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
           pendingGitHubCommentRestoreRef.current = false;
           return;
         }
-        setCurrentUser(me.user);
+        setSessionUser(me.user);
 
         const response = await postReviewComment({
           ref: pendingCommentToPost.ref,
