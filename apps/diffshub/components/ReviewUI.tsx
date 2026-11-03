@@ -58,7 +58,7 @@ import {
   applyLocalComments,
   createLocalCommentKey,
   formatLocalCommentsMarkdown,
-  getDiffLineText,
+  getCommentRangeText,
   loadLocalComments,
   LOCAL_COMMENT_KEY_PREFIX,
   type LocalComment,
@@ -1232,9 +1232,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             ? fileDiff.prevObjectId
             : fileDiff.newObjectId;
       const lineText =
-        fileDiff == null
-          ? undefined
-          : getDiffLineText(fileDiff, input.side, input.lineNumber);
+        fileDiff == null ? undefined : getCommentRangeText(fileDiff, input);
       const comment: LocalComment = {
         key,
         path: file.path,

@@ -129,7 +129,7 @@ export function DraftAnnotation({
               }
 
               if (
-                (!event.shiftKey && !event.metaKey) ||
+                (!event.metaKey && !event.ctrlKey) ||
                 event.key !== 'Enter'
               ) {
                 return;

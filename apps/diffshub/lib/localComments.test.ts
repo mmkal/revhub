@@ -1,9 +1,9 @@
-import { processFile } from '@pierre/diffs';
+import { processFile, type SelectedLineRange } from '@pierre/diffs';
 import { expect, test } from 'vitest';
 
 import {
   formatLocalCommentsMarkdown,
-  getDiffLineText,
+  getCommentRangeText,
   loadLocalComments,
   localCommentAuthor,
   localCommentMatchesFileDiff,
@@ -63,6 +63,7 @@ test('formats comments as agent-friendly markdown', () => {
 why B2 and not b2?
 
 ### greek.txt:6-7 (old version)
+> f
 > g
 
 this used to be lowercase
@@ -70,13 +71,95 @@ and had a second line
 `);
 });
 
-test('looks up line text on either side of a partial diff', () => {
+test('finds the text of a whole range, however it was dragged', () => {
   const fileDiff = processFile(EXAMPLE_PATCH, { isGitDiff: true })!;
-  expect(getDiffLineText(fileDiff, 'additions', 3)).toBe('B2');
-  expect(getDiffLineText(fileDiff, 'additions', 4)).toBe('c');
-  expect(getDiffLineText(fileDiff, 'deletions', 7)).toBe('g');
+  const rangeText = (range: SelectedLineRange) =>
+    getCommentRangeText(fileDiff, { range, side: range.endSide || range.side! });
+
+  expect(rangeText({ start: 3, side: 'additions', end: 3 })).toBe('B2');
+  expect(rangeText({ start: 2, side: 'additions', end: 4 })).toBe('b\nB2\nc');
+  // Upwards: the drag's start is the higher line number.
+  expect(rangeText({ start: 4, side: 'additions', end: 2 })).toBe('b\nB2\nc');
+  // One side only: the other side's lines in between aren't part of it.
+  expect(rangeText({ start: 7, side: 'additions', end: 9 })).toBe('f\nG\nh');
+  expect(rangeText({ start: 6, side: 'deletions', end: 8 })).toBe('f\ng\nh');
+  // From a deleted line to its replacement, in either direction.
+  expect(
+    rangeText({ start: 7, side: 'deletions', end: 8, endSide: 'additions' })
+  ).toBe('g\nG');
+  expect(
+    rangeText({ start: 8, side: 'additions', end: 7, endSide: 'deletions' })
+  ).toBe('g\nG');
   // Line outside every hunk's context window: not in the patch.
-  expect(getDiffLineText(fileDiff, 'additions', 100)).toBeUndefined();
+  expect(rangeText({ start: 100, side: 'additions', end: 100 })).toBeUndefined();
+});
+
+test('ranges only reach lines between hunks once the diff has the full file', () => {
+  const partial = processFile(GAPPED_PATCH, { isGitDiff: true })!;
+  const full = processFile(GAPPED_PATCH, {
+    isGitDiff: true,
+    oldFile: {
+      name: 'numbers.txt',
+      contents: 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n',
+    },
+    newFile: {
+      name: 'numbers.txt',
+      contents: 'ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n',
+    },
+  })!;
+  const acrossTheGap = {
+    range: { start: 2, side: 'additions', end: 6 },
+    side: 'additions',
+  } as const;
+  const insideTheGap = {
+    range: { start: 4, side: 'additions', end: 4 },
+    side: 'additions',
+  } as const;
+
+  expect(getCommentRangeText(partial, acrossTheGap)).toBe('two\nsix');
+  expect(getCommentRangeText(partial, insideTheGap)).toBeUndefined();
+
+  expect(getCommentRangeText(full, acrossTheGap)).toBe(
+    'two\nthree\nfour\nfive\nsix'
+  );
+  expect(getCommentRangeText(full, insideTheGap)).toBe('four');
+});
+
+test('quotes multi-line ranges keeping their relative indentation', () => {
+  const markdown = formatLocalCommentsMarkdown({
+    sections: [
+      {
+        itemId: 'outdated:foo.ts',
+        path: 'foo.ts',
+        fileOrder: 0,
+        comments: [
+          {
+            author: '(local)',
+            avatarUrl: null,
+            htmlUrl: null,
+            itemId: 'outdated:foo.ts',
+            key: 'local-1',
+            lineNumber: 10,
+            lineType: 'context',
+            lineText: '    if (a) {\n      b();\n\n    }',
+            message: 'dragged upwards',
+            range: { start: 13, side: 'additions', end: 10 },
+            side: 'additions',
+          },
+        ],
+      },
+    ],
+    getFileDiff: () => undefined,
+  });
+
+  expect(markdown).toBe(`### foo.ts:10-13
+> if (a) {
+>   b();
+>
+> }
+
+dragged upwards
+`);
 });
 
 test('comments go outdated when their file version changes', () => {
@@ -203,5 +286,22 @@ const EXAMPLE_PATCH = [
   '-g',
   '+G',
   ' h',
+  '',
+].join('\n');
+
+// Two hunks with three unchanged lines between them that the patch omits.
+const GAPPED_PATCH = [
+  'diff --git a/numbers.txt b/numbers.txt',
+  'index 84c90a96..17a12f48 100644',
+  '--- a/numbers.txt',
+  '+++ b/numbers.txt',
+  '@@ -1,2 +1,2 @@',
+  '-one',
+  '+ONE',
+  ' two',
+  '@@ -6,2 +6,2 @@',
+  ' six',
+  '-seven',
+  '+SEVEN',
   '',
 ].join('\n');

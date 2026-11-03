@@ -85,7 +85,7 @@ export interface DiffsHubSavedCommentEntry {
   key: string;
   lineNumber: number;
   lineType: CommentLineType;
-  // The anchored line's text as captured when the comment was written. Only
+  // The commented range's text as captured when the comment was written. Only
   // set for local comments whose file has since changed (outdated), where
   // the current diff can no longer supply it.
   lineText?: string;

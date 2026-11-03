@@ -1,4 +1,11 @@
-import type { DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs';
+import {
+  cleanLastNewline,
+  iterateOverDiff,
+  type AnnotationSide,
+  type DiffLineAnnotation,
+  type FileDiffMetadata,
+  type SelectedLineRange,
+} from '@pierre/diffs';
 import type { CodeViewHandle } from '@pierre/diffs/react';
 
 import { classifyCommentLineType } from './classifyCommentLineType';
@@ -27,7 +34,7 @@ export interface LocalComment {
   side: 'additions' | 'deletions';
   lineNumber: number;
   message: string;
-  range: { start: number; side?: 'additions' | 'deletions'; end: number };
+  range: SelectedLineRange;
   createdAt: string;
   // Abbreviated git blob oid (from the patch's `index` line) of the file
   // version the comment anchors to: newObjectId for additions-side comments,
@@ -35,8 +42,9 @@ export interface LocalComment {
   // the blob is unchanged, so a mismatch marks the comment outdated — like
   // GitHub's "outdated" review comments, but per file instead of per push.
   anchorOid?: string;
-  // The anchored line's text captured at save time, so outdated comments can
-  // still quote what they were about.
+  // The text of the commented range captured at save time, so outdated
+  // comments can still quote what they were about. Comments saved before
+  // multi-line quoting only hold the range's last line.
   lineText?: string;
 }
 
@@ -302,29 +310,69 @@ function buildOutdatedSections(
   return Array.from(sectionsByPath.values());
 }
 
-// Looks up the text of a 1-based line number on one side of a diff. Only
-// lines present in the patch (hunk content) are reachable, which is exactly
-// where comments can be anchored.
-export function getDiffLineText(
+interface DiffRow {
+  additions?: number;
+  deletions?: number;
+  text: string;
+}
+
+// The diff's rows in unified display order. Context rows have a line number on
+// both sides, change rows on one. Unchanged lines between hunks are included
+// once the diff has been upgraded to the full file; a partial diff has none.
+function getDiffRows(fileDiff: FileDiffMetadata): DiffRow[] {
+  const rows: DiffRow[] = [];
+  iterateOverDiff({
+    diff: fileDiff,
+    diffStyle: 'unified',
+    expandedHunks: true,
+    callback: ({ additionLine, deletionLine }) => {
+      const text =
+        additionLine != null
+          ? fileDiff.additionLines[additionLine.lineIndex]
+          : fileDiff.deletionLines[deletionLine.lineIndex];
+      rows.push({
+        additions: additionLine?.lineNumber,
+        deletions: deletionLine?.lineNumber,
+        text: cleanLastNewline(text),
+      });
+    },
+  });
+  return rows;
+}
+
+// The text of a comment's whole range, newline-separated. A range records
+// where a drag began and ended, so `start` can be the higher line and the two
+// ends can be on different sides (a deleted line down to its replacement).
+// Comments anchor to the end of their range, so `side` is the end's side.
+export function getCommentRangeText(
   fileDiff: FileDiffMetadata,
-  side: 'additions' | 'deletions',
-  lineNumber: number
+  { range, side }: { range: SelectedLineRange; side: AnnotationSide }
 ): string | undefined {
-  for (const hunk of fileDiff.hunks) {
-    const start = side === 'additions' ? hunk.additionStart : hunk.deletionStart;
-    const count = side === 'additions' ? hunk.additionCount : hunk.deletionCount;
-    if (lineNumber < start || lineNumber >= start + count) {
-      continue;
-    }
-    const lineIndex =
-      (side === 'additions' ? hunk.additionLineIndex : hunk.deletionLineIndex) +
-      (lineNumber - start);
-    const lines =
-      side === 'additions' ? fileDiff.additionLines : fileDiff.deletionLines;
-    const text = lines[lineIndex];
-    return text?.replace(/\n$/, '');
+  const startSide = range.side || side;
+  const rows = getDiffRows(fileDiff);
+  const startIndex = rows.findIndex((row) => row[startSide] === range.start);
+  const endIndex = rows.findIndex((row) => row[side] === range.end);
+  if (startIndex === -1 || endIndex === -1) {
+    return undefined;
   }
-  return undefined;
+  return rows
+    .slice(Math.min(startIndex, endIndex), Math.max(startIndex, endIndex) + 1)
+    .filter((row) => startSide !== side || row[side] != null)
+    .map((row) => row.text)
+    .join('\n');
+}
+
+// Renders code as a markdown blockquote, minus the indent all its lines share.
+function formatQuote(text: string): string {
+  const lines = text.split('\n').map((line) => line.trimEnd());
+  const indent = Math.min(
+    ...lines
+      .filter((line) => line !== '')
+      .map((line) => line.length - line.trimStart().length)
+  );
+  return lines
+    .map((line) => (line === '' ? '>' : `> ${line.slice(indent)}`))
+    .join('\n');
 }
 
 interface FormatLocalCommentsMarkdownInput {
@@ -333,7 +381,7 @@ interface FormatLocalCommentsMarkdownInput {
 }
 
 // Renders the review as agent-friendly markdown: `path:line` headings agents
-// can grep for, with the anchored line quoted so the comment survives drift.
+// can grep for, with the commented lines quoted so the comment survives drift.
 // No header naming the PR/compare: agents read that as "these comments are on
 // GitHub" and go looking for them there.
 export function formatLocalCommentsMarkdown({
@@ -344,7 +392,8 @@ export function formatLocalCommentsMarkdown({
   for (const section of sections) {
     const fileDiff = getFileDiff(section.itemId);
     for (const comment of section.comments) {
-      const { start, end } = comment.range;
+      const start = Math.min(comment.range.start, comment.range.end);
+      const end = Math.max(comment.range.start, comment.range.end);
       const lineLabel = start === end ? `${end}` : `${start}-${end}`;
       // Deletion-side line numbers refer to the old version of the file.
       const sideLabel = comment.side === 'deletions' ? ' (old version)' : '';
@@ -352,10 +401,9 @@ export function formatLocalCommentsMarkdown({
       const lineText =
         (fileDiff == null
           ? undefined
-          : getDiffLineText(fileDiff, comment.side, comment.lineNumber)) ??
-        comment.lineText;
+          : getCommentRangeText(fileDiff, comment)) || comment.lineText;
       if (lineText != null && lineText.trim() !== '') {
-        lines.push(`> ${lineText.trim()}`);
+        lines.push(formatQuote(lineText));
       }
       lines.push('', comment.message.trim());
       parts.push(lines.join('\n'));
