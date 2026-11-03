@@ -1,5 +1,6 @@
 import type { DiffIndicators } from '@pierre/diffs';
 import {
+  IconBranch,
   IconCheck,
   IconChevronSm,
   IconCodeStyleBars,
@@ -32,6 +33,7 @@ import {
 } from 'react';
 
 import { CHROME_ICON_BUTTON_CLASS } from './chromeButtonStyles';
+import { CopyButton } from './CopyButton';
 import { DiffsHubLogo } from './DiffsHubLogo';
 import { DiffsHubSearchBox } from './DiffsHubSearchBox';
 import { DiffUrlForm } from './DiffUrlForm';
@@ -73,6 +75,8 @@ interface HeaderProps {
   lightThemeName: LightThemeName;
   // The friendly label (PR title) shown in the URL input while unfocused.
   urlDisplayLabel?: string;
+  // The PR's source branch, shown with a copy button after the label.
+  urlDisplayBranch?: string;
   // 'github' posts comments as PR review comments; 'local' keeps them in
   // this browser only, as on compare views. The row only renders when
   // showCommentsMode is set (signed in, on a PR).
@@ -119,6 +123,7 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
   lightThemeName,
   lineNumbers,
   urlDisplayLabel,
+  urlDisplayBranch,
   commentsMode,
   setCommentsMode,
   showCommentsMode,
@@ -182,6 +187,22 @@ export const DiffsHubHeader = memo(function DiffsHubHeader({
       <DiffUrlForm
         className="order-last md:order-none md:mr-auto"
         displayLabel={urlDisplayLabel}
+        displayLabelSuffix={
+          urlDisplayBranch != null && (
+            <span className="flex min-w-0 shrink items-center gap-0.5">
+              <span
+                title={urlDisplayBranch}
+                className="flex min-w-0 items-center gap-1 rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-1.5 py-0.5 font-mono text-xs"
+              >
+                <IconBranch aria-hidden="true" className="size-3 shrink-0" />
+                <span className="max-w-[32ch] truncate">
+                  {urlDisplayBranch}
+                </span>
+              </span>
+              <CopyButton label="Copy branch name" text={urlDisplayBranch} />
+            </span>
+          )
+        }
         initialUrl={initialUrl}
         onUrlChange={setCurrentUrl}
         placeholder="https://github.com/org/repo/123"

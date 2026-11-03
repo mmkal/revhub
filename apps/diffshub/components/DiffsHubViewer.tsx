@@ -16,6 +16,7 @@ import { type CodeViewHandle, useStableCallback } from '@pierre/diffs/react';
 import { IconChevronSm } from '@pierre/icons';
 import { memo, type RefObject, useMemo, useRef, useState } from 'react';
 
+import { CopyButton } from './CopyButton';
 import { DraftAnnotation } from './DraftAnnotation';
 import { ExampleAnnotation } from './ExampleAnnotation';
 import { ThemedCodeView } from './ThemedCodeView';
@@ -657,14 +658,23 @@ export const DiffsHubViewer = memo(function DiffsHubViewer({
       }
 
       return (
-        <CollapseDiffButton
-          disabled={
-            item.fileDiff.splitLineCount === 0 &&
-            item.fileDiff.unifiedLineCount === 0
-          }
-          collapsed={item.collapsed}
-          onToggle={() => handleToggleItemCollapsed(item.id)}
-        />
+        <>
+          <CollapseDiffButton
+            disabled={
+              item.fileDiff.splitLineCount === 0 &&
+              item.fileDiff.unifiedLineCount === 0
+            }
+            collapsed={item.collapsed}
+            onToggle={() => handleToggleItemCollapsed(item.id)}
+          />
+          {/* order-1 moves this after the file name: the prefix slot is
+              flattened into the header row (see CODE_VIEW_CUSTOM_CSS). */}
+          <CopyButton
+            className="order-1"
+            label="Copy file path"
+            text={item.fileDiff.name}
+          />
+        </>
       );
     }
   );

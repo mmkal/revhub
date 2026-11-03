@@ -24,6 +24,13 @@ export const CODE_VIEW_CUSTOM_CSS = `
     background-color: var(--diffshub-annotation-border);
   }
 }
+
+/* The header-prefix slot sits before the file icon and name. Flattening it
+   makes its children items of the header row itself, so ones given a CSS
+   order (the copy-path button) can come after the file name. */
+::slotted([slot='header-prefix']) {
+  display: contents;
+}
 `;
 
 export const CODE_VIEW_FILE_TREE_ITEM_HEIGHT = 24;

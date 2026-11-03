@@ -1479,6 +1479,7 @@ function ReviewUIInner({ domain, initialUrl, path }: ReviewUIProps) {
             ? undefined
             : `${pullInfo.title} (#${pullInfo.number})`
         }
+        urlDisplayBranch={pullInfo?.headRef}
         whitespaceMode={whitespaceMode}
         setDiffStyle={setDiffStyle}
         setLightThemeName={setLightThemeName}

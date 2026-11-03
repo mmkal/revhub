@@ -143,6 +143,8 @@ export interface PullRequestInfo {
   htmlUrl: string;
   author: SessionUser;
   headSha: string;
+  // The PR's source branch, e.g. "my-feature".
+  headRef: string;
 }
 
 export type {

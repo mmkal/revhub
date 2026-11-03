@@ -303,7 +303,7 @@ export type GitHubPullSummary = {
   state: string;
   html_url: string;
   user: GitHubUser | null;
-  head: { sha: string };
+  head: { sha: string; ref: string };
 };
 
 export type PullRequestInfo = {
@@ -314,6 +314,7 @@ export type PullRequestInfo = {
   htmlUrl: string;
   author: SessionUser;
   headSha: string;
+  headRef: string;
 };
 
 export function normalizePullRequestInfo(pull: GitHubPullSummary): PullRequestInfo {
@@ -325,6 +326,7 @@ export function normalizePullRequestInfo(pull: GitHubPullSummary): PullRequestIn
     htmlUrl: pull.html_url,
     author: normalizeUser(pull.user),
     headSha: pull.head.sha,
+    headRef: pull.head.ref,
   };
 }
 

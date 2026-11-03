@@ -23,6 +23,8 @@ interface DiffUrlFormProps {
   // instead of the raw URL while unfocused and unedited — like a browser
   // address bar. Focusing reveals the real URL for editing.
   displayLabel?: string;
+  // Shown right after the input while displayLabel is (e.g. the PR's branch).
+  displayLabelSuffix?: ReactNode;
   // When provided, the input restores to this value on blur or Escape. Also
   // controls the clear-button visibility: with an initialUrl set, the clear
   // button only shows when the input matches the committed URL or has an error
@@ -46,6 +48,7 @@ interface DiffUrlFormProps {
 export function DiffUrlForm({
   className,
   displayLabel,
+  displayLabelSuffix,
   initialUrl = '',
   inputClassName,
   onUrlChange,
@@ -139,7 +142,9 @@ export function DiffUrlForm({
         ref={inputRef}
         className={cn(
           'focus:text-primary block field-sizing-content h-9 min-w-[24ch] rounded-md text-sm focus-visible:outline-none',
-          inputClassName
+          inputClassName,
+          // Hug a short label so displayLabelSuffix sits right after it.
+          showLabel && 'min-w-0'
         )}
         enterKeyHint="go"
         value={showLabel ? displayLabel : url}
@@ -173,6 +178,7 @@ export function DiffUrlForm({
         }}
         placeholder={placeholder}
       />
+      {showLabel && displayLabelSuffix}
       {showClear && (
         <Button
           type="button"
